@@ -15,7 +15,7 @@
                 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin=""/>
                 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700;12..96,800&amp;family=Figtree:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;600&amp;display=swap"/>
             </t>
-            <div class="o_ft_timeoff o_ft_shell">
+            <div class="o_ft_timeoff o_ft_shell" t-att-data-ft-theme="request.env.user.sudo().ft_portal_theme or 'auto'">
                 <header class="o_ft_bar">
                     <div class="o_ft_wrap">
                         <a class="o_ft_logo" href="/my" aria-label="Fingertip"><b>Finger<i>tip</i></b><small>beyond solutions</small></a>
@@ -31,6 +31,16 @@
                                 <span aria-hidden="true">▾</span>
                             </button>
                             <div class="o_ft_menu" hidden="hidden">
+                                <t t-set="ft_theme" t-value="request.env.user.sudo().ft_portal_theme or 'auto'"/>
+                                <div class="o_ft_theme" role="group" aria-label="Appearance">
+                                    <span>Appearance</span>
+                                    <div class="o_ft_theme_opts">
+                                        <button type="button" data-ft-theme-pick="auto" t-att-aria-pressed="'true' if ft_theme == 'auto' else 'false'">Automatic</button>
+                                        <button type="button" data-ft-theme-pick="light" t-att-aria-pressed="'true' if ft_theme == 'light' else 'false'">Bright</button>
+                                        <button type="button" data-ft-theme-pick="dark" t-att-aria-pressed="'true' if ft_theme == 'dark' else 'false'">Dark</button>
+                                    </div>
+                                </div>
+                                <hr/>
                                 <a href="/my/security"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></svg>Change password</a>
                                 <hr/>
                                 <a href="/web/session/logout?redirect=/web/login"><svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Sign out</a>

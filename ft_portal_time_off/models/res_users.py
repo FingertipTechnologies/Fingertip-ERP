@@ -1,9 +1,15 @@
 # -*- coding: utf-8 -*-
-from odoo import api, models
+from odoo import api, fields, models
 
 
 class ResUsers(models.Model):
     _inherit = 'res.users'
+
+    # Portal look chosen in the user menu; kept on the login so it follows the
+    # employee to every device. Automatic follows the device's own setting.
+    ft_portal_theme = fields.Selection(
+        [('auto', 'Automatic'), ('light', 'Bright'), ('dark', 'Dark')],
+        string='Portal Appearance', default='auto', required=True)
 
     @api.model_create_multi
     def create(self, vals_list):

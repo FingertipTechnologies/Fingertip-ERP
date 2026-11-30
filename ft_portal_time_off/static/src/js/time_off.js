@@ -376,6 +376,21 @@ export class PortalMenu extends Interaction {
             }
         });
         this.addListener(document, "keydown", (ev) => ev.key === "Escape" && this.toggle(false));
+        for (const pick of this.el.querySelectorAll("[data-ft-theme-pick]")) {
+            this.addListener(pick, "click", () => this.setTheme(pick.dataset.ftThemePick));
+        }
+    }
+
+    // Applies at once and is saved on the login, so it follows the employee everywhere.
+    async setTheme(theme) {
+        const root = this.el.closest(".o_ft_timeoff");
+        if (root) {
+            root.dataset.ftTheme = theme;
+        }
+        for (const pick of this.el.querySelectorAll("[data-ft-theme-pick]")) {
+            pick.setAttribute("aria-pressed", String(pick.dataset.ftThemePick === theme));
+        }
+        await rpc("/my/portal-theme", { theme });
     }
 
     toggle(open) {
