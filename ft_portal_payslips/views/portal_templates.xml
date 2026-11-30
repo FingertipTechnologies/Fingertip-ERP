@@ -91,7 +91,6 @@
                                 <table>
                                     <tr t-foreach="c['earnings']" t-as="e"><td t-out="e[0]"/><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="e[1]"/></t></td></tr>
                                     <tr class="o_ft_pay_tot"><td>Gross earnings</td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['gross']"/></t></td></tr>
-                                    <tr t-if="c['nta']"><td>Non-taxable allowance <small>(paid after gross)</small></td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['nta']"/></t></td></tr>
                                 </table>
                             </div>
                             <div class="o_ft_pay_card o_ft_rise" style="animation-delay: 160ms">

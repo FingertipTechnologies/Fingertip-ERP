@@ -482,18 +482,28 @@ class TestGreythrPayroll(TransactionCase):
         with self.assertRaises(UserError):
             run.action_ft_post_entries()
 
-    def test_non_taxable_allowance_after_gross(self):
+    def test_non_taxable_allowance_in_gross_not_in_pt_esi_or_ctc(self):
+        """GROSS includes it, as greytHR's statement (HR, 30-Nov-2026); PT, ESI and CTC do not."""
         baseline = {l.code: l.total for l in self._slip().line_ids}
         self.ctc.write({'full_non_taxable_allowance': 1000})
         self.ctc.action_apply_to_payroll()
         self.assertEqual(self.employee.ft_non_taxable_allowance, 1000)
         self.assertEqual(self.employee.wage, baseline['GROSS'] - 0.5)   # wage unchanged (29999.5)
-        lines = {l.code: l.total for l in self._slip().line_ids}
+        slip = self._slip()
+        lines = {l.code: l.total for l in slip.line_ids}
         self.assertEqual(lines['NTA'], 1000)
-        self.assertEqual(lines['GROSS'], baseline['GROSS'])           # not in gross: PT/ESI untouched
-        self.assertEqual(lines['NET'], baseline['NET'] + 1000)        # straight into net
+        self.assertEqual(lines['GROSS'], baseline['GROSS'] + 1000)    # in gross, like greytHR
+        self.assertEqual(slip.gross_wage, baseline['GROSS'] + 1000)   # the pay run's gross
+        self.assertEqual(lines.get('PT', 0), baseline.get('PT', 0))   # PT slab on gross without it
+        self.assertEqual(lines.get('ESICS', 0), baseline.get('ESICS', 0))
+        self.assertEqual(lines['NET'], baseline['NET'] + 1000)        # paid once
         self.assertEqual(lines['CTC_TOTAL'], baseline['CTC_TOTAL'])   # not in CTC
         self.assertEqual(lines['CTC_DIFF'], baseline['CTC_DIFF'])
+
+    def test_pf_restrict_label_names_the_25000_ceiling(self):
+        labels = dict(self.env['hr.version']._fields['l10n_in_pf_employee_type']._description_selection(self.env))
+        self.assertIn('25,000', labels['fixed'])
+        self.assertEqual(self.env['hr.rule.parameter']._get_parameter_from_code('l10n_in_pf_amount'), 15000)  # EPS wage stays
 
     def test_non_taxable_allowance_prorated_and_editable(self):
         self.ctc.write({'full_non_taxable_allowance': 1000})

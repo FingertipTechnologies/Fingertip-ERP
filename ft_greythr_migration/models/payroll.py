@@ -2,7 +2,7 @@ import calendar
 
 from odoo import api, fields, models
 from odoo.exceptions import UserError, ValidationError
-from odoo.tools import float_round
+from odoo.tools import float_round, format_amount
 
 
 # Existing localization fields stay visible in the standard Salary tab.
@@ -167,6 +167,20 @@ class HrVersion(models.Model):
 
     greythr_ctc_id = fields.Many2one('ft.greythr.ctc', string='Applied greytHR CTC',
         groups='hr_payroll.group_hr_payroll_user', ondelete='restrict', check_company=True)
+    # The "Restrict contribution to ... of PF Wage" choice names the ceiling PF is really
+    # worked out on (HR, 30-Nov-2026): 25,000 from September 2026, not l10n_in's 15,000.
+    # l10n_in_pf_amount itself stays 15,000: the EPF report uses it for the EPS wage.
+    l10n_in_pf_employer_type = fields.Selection(selection='_ft_pf_selection')
+    l10n_in_pf_employee_type = fields.Selection(selection='_ft_pf_selection')
+
+    def _ft_pf_selection(self):
+        native = self._l10n_in_get_pf_selection()
+        ceiling = self.env['hr.rule.parameter']._get_parameter_from_code('ft_pf_gross_ceiling', raise_if_not_found=False)
+        if not ceiling:
+            return native
+        amount = format_amount(self.env, ceiling, self.env.company.currency_id)
+        return [('fixed', self.env._("Restrict contribution to %(amount)s of PF Wage", amount=amount))] + \
+            [option for option in native if option[0] != 'fixed']
 
     @api.constrains('greythr_ctc_id', 'employee_id')
     def _check_greythr_employee(self):

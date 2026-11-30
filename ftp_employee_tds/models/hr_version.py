@@ -169,7 +169,9 @@ class HrVersion(models.Model):
         on_date = on_date or fields.Date.context_today(self)
         slips = self._ftp_payslips_this_year(on_date)
         lines = slips.mapped('line_ids')
-        gross_so_far = sum(lines.filtered(lambda l: l.code == 'GROSS').mapped('total'))
+        # The non-taxable allowance is inside GROSS (greytHR's gross) but is not taxable income.
+        gross_so_far = sum(lines.filtered(lambda l: l.code == 'GROSS').mapped('total')) \
+            - sum(lines.filtered(lambda l: l.code == 'NTA').mapped('total'))
         # TDS lines are negative; what matters is how much has been taken.
         tds_so_far = max(-sum(lines.filtered(lambda l: l.code == 'TDS').mapped('total')), 0)
 

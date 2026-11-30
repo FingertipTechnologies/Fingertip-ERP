@@ -43,7 +43,8 @@ class HrPayslip(models.Model):
             for slip in self.filtered(lambda s: s.struct_id == history and s.state != 'cancel'):
                 if slip.line_ids.filtered(lambda l: l.code == 'CTC_TOTAL'):
                     continue
-                gross = sum(slip.line_ids.filtered(lambda l: l.code == 'GROSS').mapped('total'))
+                gross = sum(slip.line_ids.filtered(lambda l: l.code == 'GROSS').mapped('total')) \
+                    - sum(slip.line_ids.filtered(lambda l: l.code == 'NTA').mapped('total'))   # not part of CTC
                 amount = slip._greythr_history_employer_ctc(gross)
                 self.env['hr.payslip.line'].sudo().create({
                     'slip_id': slip.id, 'salary_rule_id': rule.id, 'name': rule.name, 'code': rule.code,

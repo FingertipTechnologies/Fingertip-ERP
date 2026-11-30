@@ -39,7 +39,7 @@ class TestGreythrHistory(TransactionCase):
                           HIST_SPL=37735, HIST_EDU=1200, HIST_MEAL=2200, HIST_LTA=5000,
                           HIST_NTA=20000, HIST_PF=1800, HIST_PT=200, HIST_TDS=13354)
         lines = {l.code: l.total for l in slip.line_ids}
-        self.assertEqual(lines['GROSS'], 153784)       # NTA is outside gross
+        self.assertEqual(lines['GROSS'], 173784)       # greytHR's GROSS includes the non-taxable allowance
         self.assertEqual(lines['NTA'], 20000)
         self.assertEqual(lines['TDS'], -13354)
         self.assertEqual(lines['NET'], 158430)

@@ -232,7 +232,7 @@
     <record id="greythr_history_rule_nta" model="hr.salary.rule">
         <field name="name">Non-Taxable Allowance</field>
         <field name="code">NTA</field>
-        <field name="sequence">190</field>
+        <field name="sequence">95</field>
         <field name="category_id" ref="greythr_nta_category"/>
         <field name="struct_id" ref="greythr_history_structure"/>
         <field name="condition_select">python</field>
@@ -248,7 +248,7 @@
         <field name="struct_id" ref="greythr_history_structure"/>
         <field name="condition_select">none</field>
         <field name="amount_select">code</field>
-        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW']</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW'] + categories['FT_NTA']</field>
     </record>
     <record id="greythr_history_rule_net" model="hr.salary.rule">
         <field name="name">Net Salary</field>
@@ -273,6 +273,6 @@
         <field name="appears_on_employee_cost_dashboard" eval="True"/>
         <field name="condition_select">none</field>
         <field name="amount_select">code</field>
-        <field name="amount_python_compute">result = payslip._greythr_history_employer_ctc(categories['GROSS'])</field>
+        <field name="amount_python_compute">result = payslip._greythr_history_employer_ctc(categories['GROSS'] - categories['FT_NTA'])</field>
     </record>
 </odoo>
