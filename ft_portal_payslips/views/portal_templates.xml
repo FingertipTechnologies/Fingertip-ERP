@@ -1,0 +1,131 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- "Payslips - Coming soon" in the portal bar becomes the real link. -->
+    <template id="portal_frame_payslips" inherit_id="ft_portal_time_off.portal_frame">
+        <xpath expr="//span[hasclass('o_ft_soon')]" position="replace">
+            <a href="/my/payslips" t-att-aria-current="'page' if ft_page == 'payslips' else None">Payslips</a>
+        </xpath>
+    </template>
+
+    <template id="money">
+        <span class="o_ft_num" t-out="ft_inr(amount)"/>
+    </template>
+
+    <template id="portal_my_payslips" name="My Payslips">
+        <t t-call="ft_portal_time_off.portal_frame">
+            <t t-set="title">Payslips · Fingertip</t>
+            <div class="o_ft_pay">
+                <div class="o_ft_pay_hero">
+                    <div class="o_ft_rise">
+                        <h1>Pay<em>slips</em></h1>
+                        <p class="o_ft_sub">See what you were paid each month, how it was worked out, and download the payslip as a PDF.</p>
+                        <div class="o_ft_pay_facts">
+                            <span class="o_ft_pay_chip"><t t-out="ft_employee.registration_number or ''"/><t t-if="ft_job"> · <t t-out="ft_job"/></t></span>
+                            <span t-if="ft_bank" class="o_ft_pay_chip">Salary to <t t-out="ft_bank"/></span>
+                            <span t-if="ft_pan" class="o_ft_pay_chip">PAN <t t-out="ft_pan"/></span>
+                        </div>
+                    </div>
+                    <t t-set="c" t-value="ft_current"/>
+                    <div t-if="c" class="o_ft_pay_stage"><div class="o_ft_pay_slip o_ft_pay_tilt">
+                        <div class="o_ft_pay_main">
+                            <p class="o_ft_pay_kicker"><t t-out="c['month']"/> · take-home</p>
+                            <p class="o_ft_pay_take" t-att-data-ft-count="c['net']"><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['net']"/></t></p>
+                            <span class="o_ft_pay_paid">✓ Paid on <t t-out="c['paid_on'].strftime('%d %b %Y') if c['paid_on'] else ''"/></span>
+                            <div class="o_ft_pay_split" aria-hidden="true">
+                                <span class="o_ft_pay_net" t-attf-style="width: #{c['net_share']}%"/>
+                                <span class="o_ft_pay_ded" t-attf-style="width: #{c['ded_share']}%"/>
+                            </div>
+                            <div class="o_ft_pay_legend">
+                                <span><i class="o_ft_pay_net"/>Take-home <b><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['net']"/></t></b></span>
+                                <span><i class="o_ft_pay_ded"/>Deductions <b><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['deducted']"/></t></b></span>
+                                <span>Gross <b><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['gross']"/></t></b></span>
+                            </div>
+                            <div class="o_ft_pay_btns">
+                                <a class="o_ft_pay_btn o_ft_pay_primary" t-attf-href="/my/payslips/#{c['id']}/pdf">Download PDF</a>
+                                <a class="o_ft_pay_btn o_ft_pay_ghost" href="#ft-breakup">See the breakup</a>
+                            </div>
+                        </div>
+                        <div class="o_ft_pay_stub">
+                            <small>Days paid</small>
+                            <b class="o_ft_num" t-out="'%g' % c['paid_days']"/>
+                            <small>of <t t-out="'%g' % c['days']"/><t t-if="c['lop']"> · <t t-out="'%g' % c['lop']"/> unpaid</t></small>
+                        </div>
+                    </div></div>
+                </div>
+
+                <div t-if="not ft_months" class="o_ft_pay_empty">
+                    <h2>No payslips yet</h2>
+                    <p>Your payslip appears here once your salary for the month has been paid.</p>
+                </div>
+
+                <t t-if="ft_months">
+                    <section>
+                        <div class="o_ft_pay_head">
+                            <h2>Your months</h2>
+                            <div class="o_ft_pay_years" role="group" aria-label="Financial year">
+                                <span>Financial year</span>
+                                <t t-foreach="ft_years" t-as="y">
+                                    <a t-attf-href="/my/payslips?fy=#{y[0]}" t-att-aria-current="'page' if y[0] == ft_year else None" t-out="y[1]"/>
+                                </t>
+                            </div>
+                        </div>
+                        <div class="o_ft_pay_months">
+                            <t t-foreach="ft_months" t-as="m">
+                                <a class="o_ft_pay_month o_ft_rise" t-attf-style="animation-delay: #{220 + m_index * 45}ms" t-attf-href="/my/payslips?slip=#{m['id']}" t-att-aria-current="'page' if c and m['id'] == c['id'] else None">
+                                    <b t-out="m['short']"/>
+                                    <t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="m['net']"/></t>
+                                    <small>Paid<t t-if="m['lop']"> · <t t-out="'%g' % m['lop']"/> day<t t-if="m['lop'] != 1">s</t> LOP</t></small>
+                                </a>
+                            </t>
+                        </div>
+                    </section>
+
+                    <section t-if="c" id="ft-breakup">
+                        <div class="o_ft_pay_head">
+                            <h2><t t-out="c['month']"/> breakup</h2>
+                            <p>Amounts are for the days paid.</p>
+                        </div>
+                        <div class="o_ft_pay_detail">
+                            <div class="o_ft_pay_card o_ft_rise" style="animation-delay: 80ms">
+                                <h3>Earnings</h3>
+                                <table>
+                                    <tr t-foreach="c['earnings']" t-as="e"><td t-out="e[0]"/><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="e[1]"/></t></td></tr>
+                                    <tr class="o_ft_pay_tot"><td>Gross earnings</td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['gross']"/></t></td></tr>
+                                    <tr t-if="c['nta']"><td>Non-taxable allowance <small>(paid after gross)</small></td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['nta']"/></t></td></tr>
+                                </table>
+                            </div>
+                            <div class="o_ft_pay_card o_ft_rise" style="animation-delay: 160ms">
+                                <h3>Deductions</h3>
+                                <table>
+                                    <tr t-foreach="c['deductions']" t-as="d"><td t-out="d[0]"/><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="d[1]"/></t></td></tr>
+                                    <tr t-if="not c['deductions']"><td colspan="2">No deductions this month</td></tr>
+                                    <tr class="o_ft_pay_tot"><td>Total deductions</td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['deducted']"/></t></td></tr>
+                                    <tr class="o_ft_pay_tot o_ft_pay_net_row"><td>Take-home pay</td><td><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="c['net']"/></t></td></tr>
+                                </table>
+                            </div>
+                            <div class="o_ft_pay_card o_ft_rise" style="animation-delay: 240ms">
+                                <h3>Days</h3>
+                                <div class="o_ft_pay_days">
+                                    <div><span>Days in month</span><span class="o_ft_num" t-out="'%g' % c['days']"/></div>
+                                    <div><span>Unpaid leave (LOP)</span><span class="o_ft_num" t-out="'%g' % c['lop']"/></div>
+                                    <div><span>Days paid</span><span class="o_ft_num" t-out="'%g' % c['paid_days']"/></div>
+                                    <div><span>Paid on</span><span class="o_ft_num" t-out="c['paid_on'].strftime('%d %b %Y') if c['paid_on'] else ''"/></div>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+
+                    <section t-if="c">
+                        <div class="o_ft_pay_head"><h2>This year so far</h2><p>April to <t t-out="c['month']"/></p></div>
+                        <div class="o_ft_pay_ytd o_ft_rise" style="animation-delay: 120ms">
+                            <div><small>Gross earned</small><b t-att-data-ft-count="ft_ytd['gross']"><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="ft_ytd['gross']"/></t></b></div>
+                            <div><small>Provident Fund</small><b t-att-data-ft-count="ft_ytd['pf']"><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="ft_ytd['pf']"/></t></b></div>
+                            <div><small>Professional Tax</small><b t-att-data-ft-count="ft_ytd['pt']"><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="ft_ytd['pt']"/></t></b></div>
+                            <div><small>Take-home</small><b t-att-data-ft-count="ft_ytd['net']"><t t-call="ft_portal_payslips.money"><t t-set="amount" t-value="ft_ytd['net']"/></t></b></div>
+                        </div>
+                    </section>
+                </t>
+            </div>
+        </t>
+    </template>
+</odoo>

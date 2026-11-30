@@ -283,7 +283,7 @@ class TestPortalTimeOffPages(HttpCase, PortalTimeOffCase):
         self.authenticate('employee', 'employee-pass1234')
         page = self.url_open('/my')
         self.assertEqual(page.status_code, 200)
-        for text in ('Your time off', 'Employee', 'Manager', 'Team on leave', 'Coming soon', 'Change password', '1 request'):
+        for text in ('Your time off', 'Employee', 'Manager', 'Team on leave', 'Payslips', 'Change password', '1 request'):
             self.assertIn(text, page.text)
         self.assertNotIn('Waiting for you', page.text)
         self.assertNotIn('Your Invoices', page.text)
