@@ -30,9 +30,12 @@
             <!-- 4.81% of Basic when ticked. -->
             <label for="l10n_in_gratuity" position="before">
                 <field name="ft_gratuity_eligible"/>
+                <field name="ft_gratuity_manual" invisible="1"/>
+                <field name="ft_gratuity_manual_amount" invisible="1"/>
             </label>
+            <!-- 4.81% of Basic, or the amount HR types (kept when Basic changes). -->
             <field name="l10n_in_gratuity" position="attributes">
-                <attribute name="readonly">1</attribute>
+                <attribute name="readonly">not ft_gratuity_eligible</attribute>
             </field>
             <field name="l10n_in_gratuity_percentage" position="attributes">
                 <attribute name="invisible">1</attribute>

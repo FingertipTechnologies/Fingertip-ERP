@@ -157,3 +157,41 @@ class TestSalaryRevisionWorkflow(TransactionCase):
         self.assertEqual(february.wage, 50000)
         self.assertTrue(february.ft_gratuity_eligible)
         self.assertFalse(ctc.payroll_reviewed, 'an imported row still waits for review')
+
+    def test_typed_gratuity_is_kept_when_basic_changes(self):
+        self.employee.write({'l10n_in_gratuity': 1500})
+        v, row = self.version, self.employee.greythr_ctc_ids
+        self.assertTrue(v.ft_gratuity_manual)
+        self.assertEqual(v.l10n_in_gratuity, 1500)
+        self.assertEqual(row.full_gratuity, 1500, 'the typed amount reaches the salary revision')
+        self.assertEqual(row.monthly_ctc, 47350 + 3000 + 1500)
+        self.employee.write({'l10n_in_basic_salary_amount': 25000})
+        self.assertEqual(v.l10n_in_gratuity, 1500, 'kept although Basic changed')
+        self.assertEqual(self._slip().line_ids.filtered(lambda l: l.code == 'GRATUITY').total, 1500)
+
+    def test_typing_the_automatic_amount_makes_it_automatic_again(self):
+        self.employee.write({'l10n_in_gratuity': 1500})
+        self.employee.write({'l10n_in_gratuity': 1139})        # 4.81% of 23,675
+        self.assertFalse(self.version.ft_gratuity_manual)
+        self.employee.write({'l10n_in_basic_salary_amount': 25000})
+        self.assertEqual(self.version.l10n_in_gratuity, 1203, 'follows Basic again')
+
+    def test_untick_clears_a_typed_gratuity(self):
+        self.employee.write({'l10n_in_gratuity': 1500})
+        self.employee.write({'ft_gratuity_eligible': False})
+        self.assertEqual(self.version.l10n_in_gratuity, 0)
+        self.assertFalse(self.version.ft_gratuity_manual)
+        self.employee.write({'ft_gratuity_eligible': True})
+        self.assertEqual(self.version.l10n_in_gratuity, 1139, 'ticked again: automatic')
+
+    def test_import_keeps_its_own_gratuity(self):
+        ctc = self.env['ft.greythr.ctc'].create({
+            'employee_id': self.employee.id, 'effective_date': '2027-03-01',
+            'full_basic': 30000, 'full_hra': 15000, 'full_special_allowance': 5000,
+            'monthly_gross': 50000, 'full_gratuity': 1500,
+            'eligible_for_pf': True, 'payroll_pf_mode': 'capped', 'master_pf_basic': 30000, 'pf_base_limit': 15000,
+        })
+        ctc.action_apply_to_payroll()
+        march = self.employee.version_ids.filtered(lambda v: str(v.date_version) == '2027-03-01')
+        self.assertEqual(march.l10n_in_gratuity, 1500)
+        self.assertTrue(march.ft_gratuity_manual, '1,500 is not 4.81% of 30,000 (1,443), so it is kept')
