@@ -170,3 +170,24 @@ class TestCtcBreakupWholeRupees(TransactionCase):
         self.assertEqual(v.ft_annual_fixed_pay, 355456)
         for name in ('ft_annual_basic', 'ft_annual_hra', 'ft_annual_gross', 'ft_annual_net_payable', 'ft_monthly_net_payable'):
             self.assertEqual(v[name], round(v[name]), name)
+
+    def test_total_ctc_is_the_salary_record_ctc(self):
+        """Ruban's record (30-Nov-2026): CTC 33,333.33 a month = 3,99,999.96 a year on a gross of
+        29,621. Total CTC shows the record's 4,00,000, not the 3,99,996 the lines add up to."""
+        company = self.env['res.company'].create({'name': 'Record CTC', 'country_id': self.env.ref('base.in').id,
+                                                  'currency_id': self.env.ref('base.INR').id})
+        env = self.env(context=dict(self.env.context, allowed_company_ids=[company.id], tracking_disable=True))
+        employee = env['hr.employee'].create({'name': 'Offer 4 LPA', 'company_id': company.id, 'date_version': '2026-11-01',
+                                              'contract_date_start': '2026-11-01', 'wage': 1})
+        record = env['ft.greythr.ctc'].create({
+            'employee_id': employee.id, 'effective_date': '2026-11-01',
+            'full_basic': 14811, 'full_hra': 5924, 'full_special_allowance': 8886, 'full_gratuity': 712,
+            'monthly_gross': 29621, 'monthly_ctc': 33333.33, 'annual_ctc': 399999.96,
+            'eligible_for_pf': True, 'payroll_pf_mode': 'capped', 'master_pf_basic': 14811, 'pf_base_limit': 15000})
+        record.action_apply_to_payroll()
+        v = employee.version_id
+        self.assertEqual(v.wage, 29621)
+        self.assertEqual(v.ft_annual_ctc, 400000)
+        self.assertEqual(v.ft_monthly_ctc, 33333)
+        lines = v.ft_annual_fixed_pay + v.ft_annual_pf_employer + v.ft_annual_esic_employer + v.ft_annual_gratuity
+        self.assertAlmostEqual(lines, 399996, delta=1)          # the lines themselves are unchanged

@@ -129,10 +129,12 @@ class HrVersion(models.Model):
              'actual payouts are approved separately on performance.')
     ft_monthly_ctc = fields.Monetary(
         'Total CTC (Monthly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP,
-        help='Gross salary plus employer costs plus one twelfth of the annual variable pay.')
+        help='Monthly CTC of the salary record, in whole rupees; without one, gross salary plus '
+             'employer costs plus one twelfth of the annual variable pay.')
     ft_annual_ctc = fields.Monetary(
         'Total CTC (Yearly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP,
-        help='Gross salary plus employer costs plus the annual variable pay target.')
+        help='Yearly CTC of the salary record, in whole rupees; without one, gross salary plus '
+             'employer costs plus the annual variable pay target.')
     ft_monthly_total_deductions = fields.Monetary(
         'Total Deductions (Monthly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP)
     ft_annual_total_deductions = fields.Monetary(
@@ -213,11 +215,16 @@ class HrVersion(models.Model):
             version.ft_monthly_net_payable = _rupees(gross - deductions)
             version.ft_annual_net_payable = _rupees((gross - deductions) * 12)
             version.ft_annual_fixed_pay = version.ft_annual_gross
+            if (record := version.sudo().greythr_ctc_id) and record.annual_ctc:
+                # Total CTC is the CTC of the salary record (HR, 30-Nov-2026): an offer
+                # of 4,00,000 split into 33,333.33 a month shows 4,00,000, not the
+                # 3,99,996 its whole-rupee PF/ESI/gratuity add up to. A salary changed
+                # on the Payroll tab rewrites the record's CTC from these lines.
+                version.ft_annual_ctc = _rupees(record.annual_ctc)
+                version.ft_monthly_ctc = _rupees(record.monthly_ctc)
             if sheet := version.sudo()._ft_sheet_ctc():
-                # greytHR's own figures from the CTC sheet.
+                # greytHR's own fixed pay from the CTC sheet.
                 version.ft_annual_fixed_pay = _rupees(sheet.annual_fixed_pay)
-                version.ft_annual_ctc = _rupees(sheet.annual_ctc)
-                version.ft_monthly_ctc = _rupees(sheet.monthly_ctc)
 
 
 def _related(name):
