@@ -62,6 +62,13 @@ ANNUAL_FROM_SHEET = {
 SHEET_DEPENDS = ['greythr_ctc_id.annual_fixed_pay', 'greythr_ctc_id.annual_ctc',
                  'greythr_ctc_id.monthly_ctc',
                  *('greythr_ctc_id.' + name for name in ANNUAL_FROM_SHEET.values())]
+# greytHR's CTC Breakup Report (ctc_report.py), shown instead where it applies.
+REPORT_DEPENDS = ['date_version', 'employee_id.ft_ctc_report_ids',
+                  *('employee_id.ft_ctc_report_ids.' + name for name in (
+                      'effective_date', 'show_until', 'monthly_gross', 'monthly_ctc', 'annual_ctc',
+                      'annual_variable_pay', 'full_basic', 'full_hra', 'full_special_allowance',
+                      'full_meal_allowance', 'full_leave_travel_allowance', 'full_children_education_allowance',
+                      'full_telephone_charges', 'full_conveyance', 'full_employer_esic', 'full_gratuity'))]
 
 PAYROLL_GROUP = 'hr_payroll.group_hr_payroll_user'
 
@@ -152,7 +159,27 @@ class HrVersion(models.Model):
         ctc = self.greythr_ctc_id
         return ctc if ctc.annual_fixed_pay else ctc.browse()
 
-    @api.depends(*ANNUAL_FROM_MONTHLY.values(), *SHEET_DEPENDS)
+    def _ft_ctc_report(self):
+        """The greytHR CTC report row this salary version shows on its breakup, if any:
+        the latest one effective on the version's date whose Show Until covers it."""
+        self.ensure_one()
+        if not self.employee_id or not self.date_version:
+            return self.env['ft.greythr.ctc.report']
+        return self.env['ft.greythr.ctc.report'].sudo().search([
+            ('employee_id', '=', self.employee_id.id), ('effective_date', '<=', self.date_version),
+            ('show_until', '>=', self.date_version)], order='effective_date desc, id desc', limit=1)
+
+    def _ft_breakup_monthly(self):
+        """Monthly amount of every breakup line, keyed by its yearly field: from the greytHR
+        CTC report where it applies (earnings and employer costs), else the salary itself.
+        Deductions are always what the payslip deducts."""
+        self.ensure_one()
+        values = {annual: self[monthly] or 0.0 for annual, monthly in ANNUAL_FROM_MONTHLY.items()}
+        if report := self._ft_ctc_report():
+            values.update(report._ft_breakup_monthly())
+        return values
+
+    @api.depends(*ANNUAL_FROM_MONTHLY.values(), *SHEET_DEPENDS, *REPORT_DEPENDS)
     def _compute_ft_annual_components(self):
         for version in self:
             for annual, monthly in ANNUAL_FROM_MONTHLY.items():
@@ -160,6 +187,10 @@ class HrVersion(models.Model):
             if sheet := version.sudo()._ft_sheet_ctc():
                 for annual, source in ANNUAL_FROM_SHEET.items():
                     version[annual] = _rupees(sheet[source])
+            if report := version._ft_ctc_report():
+                # HR, 30-Nov-2026: earnings and employer costs as greytHR's CTC report has them.
+                for annual, monthly in report._ft_breakup_monthly().items():
+                    version[annual] = _rupees(monthly * 12)
 
     @api.depends('l10n_in_pt', 'pt_rule_parameter_id', 'l10n_in_gross_salary',
                  'sex', 'date_version')
@@ -190,7 +221,8 @@ class HrVersion(models.Model):
 
     @api.depends('l10n_in_gross_salary', 'ft_annual_variable_pay',
                  'ft_monthly_professional_tax',
-                 *(ANNUAL_EMPLOYER.values()), *(ANNUAL_DEDUCTIONS.values()), *SHEET_DEPENDS)
+                 *(ANNUAL_EMPLOYER.values()), *(ANNUAL_DEDUCTIONS.values()), *SHEET_DEPENDS,
+                 *REPORT_DEPENDS)
     def _compute_ft_ctc_totals(self):
         for version in self:
             gross = version.l10n_in_gross_salary or 0.0
@@ -225,6 +257,14 @@ class HrVersion(models.Model):
             if sheet := version.sudo()._ft_sheet_ctc():
                 # greytHR's own fixed pay from the CTC sheet.
                 version.ft_annual_fixed_pay = _rupees(sheet.annual_fixed_pay)
+            if report := version._ft_ctc_report():
+                # HR, 30-Nov-2026: Fixed Pay, Gross Total and Total CTC as greytHR's CTC report
+                # has them. Deductions and Net Payable stay what is deducted and paid.
+                version.ft_monthly_fixed_pay = _rupees(report.monthly_gross)
+                version.ft_annual_gross = version.ft_annual_fixed_pay = _rupees(report.monthly_gross * 12)
+                version.ft_monthly_variable_pay = _rupees(report.annual_variable_pay / 12.0)
+                version.ft_annual_ctc = _rupees(report.annual_ctc)
+                version.ft_monthly_ctc = _rupees(report.monthly_ctc)
 
 
 def _related(name):

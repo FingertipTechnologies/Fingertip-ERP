@@ -153,7 +153,7 @@ class TestCtcBreakup(TransactionCase):
 
 @tagged('post_install', '-at_install')
 class TestCtcBreakupWholeRupees(TransactionCase):
-    """Ruban Doss on staging (30-Nov-2026): a wage with paise showed Total CTC 4,00,000.08."""
+    """A wage with paise must not show Total CTC 4,00,000.08 (HR, 30-Nov-2026)."""
 
     def test_totals_are_whole_rupees(self):
         company = self.env['res.company'].create({'name': 'Round CTC', 'country_id': self.env.ref('base.in').id,
@@ -172,8 +172,8 @@ class TestCtcBreakupWholeRupees(TransactionCase):
             self.assertEqual(v[name], round(v[name]), name)
 
     def test_total_ctc_is_the_salary_record_ctc(self):
-        """Ruban's record (30-Nov-2026): CTC 33,333.33 a month = 3,99,999.96 a year on a gross of
-        29,621. Total CTC shows the record's 4,00,000, not the 3,99,996 the lines add up to."""
+        """A record of CTC 33,333.33 a month = 3,99,999.96 a year on a whole-rupee gross shows
+        the record's 4,00,000, not the 3,99,996 the lines add up to."""
         company = self.env['res.company'].create({'name': 'Record CTC', 'country_id': self.env.ref('base.in').id,
                                                   'currency_id': self.env.ref('base.INR').id})
         env = self.env(context=dict(self.env.context, allowed_company_ids=[company.id], tracking_disable=True))
@@ -191,3 +191,81 @@ class TestCtcBreakupWholeRupees(TransactionCase):
         self.assertEqual(v.ft_monthly_ctc, 33333)
         lines = v.ft_annual_fixed_pay + v.ft_annual_pf_employer + v.ft_annual_esic_employer + v.ft_annual_gratuity
         self.assertAlmostEqual(lines, 399996, delta=1)          # the lines themselves are unchanged
+
+
+class TestCtcBreakupFromGreythrReport(TransactionCase):
+    """The Annual CTC Breakup shows greytHR's CTC Breakup Report (the offer: PF 1,800 on the old
+    15,000 base, gross 600 higher) while the salary pays what greytHR paid (PF 3,000). Deductions
+    stay what is deducted; salaries dated after the report's Show Until show Odoo's own breakup.
+    Figures are made up."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        company = cls.env['res.company'].create({'name': 'CTC Report', 'country_id': cls.env.ref('base.in').id,
+                                                 'currency_id': cls.env.ref('base.INR').id})
+        cls.env = cls.env(context=dict(cls.env.context, allowed_company_ids=[company.id], tracking_disable=True))
+        cls.employee = cls.env['hr.employee'].create({
+            'name': 'Report Employee', 'company_id': company.id, 'registration_number': 'TST001',
+            'date_version': '2026-11-01', 'contract_date_start': '2026-11-01', 'wage': 1})
+        paid = cls.env['ft.greythr.ctc'].create({
+            'employee_id': cls.employee.id, 'effective_date': '2026-11-01',
+            'full_basic': 50000, 'full_hra': 20000, 'full_special_allowance': 28000,
+            'full_children_education_allowance': 1000, 'full_meal_allowance': 2000,
+            'monthly_gross': 101000, 'monthly_ctc': 104000, 'annual_ctc': 1248000,
+            'eligible_for_pf': True, 'payroll_pf_mode': 'capped', 'master_pf_basic': 50000, 'pf_base_limit': 15000})
+        paid.action_apply_to_payroll()
+        cls.report = cls.env['ft.greythr.ctc.report'].create({
+            'employee_code': 'TST001', 'effective_date': '2026-04-01', 'show_until': '2026-11-30',
+            'full_basic': 50300, 'full_hra': 20120, 'full_special_allowance': 28180,
+            'full_children_education_allowance': 1000, 'full_meal_allowance': 2000,
+            'monthly_gross': 101599.7, 'monthly_ctc': 103399.7, 'annual_ctc': 1240796,
+            'pf_base_limit': 15000, 'eligible_for_pf': True, 'master_pf_basic': 50300})
+        cls.version = cls.employee.version_id
+
+    def test_report_row_finds_the_employee_by_code(self):
+        self.assertEqual(self.report.employee_id, self.employee)
+        self.assertAlmostEqual(self.report.monthly_pf_employer, 1800, places=2)
+
+    def test_breakup_shows_the_report(self):
+        v = self.version
+        self.assertEqual((v.ft_annual_basic, v.ft_annual_hra, v.ft_annual_fixed_allowance), (603600, 241440, 338160))
+        self.assertEqual((v.ft_annual_children_education, v.ft_annual_meal, v.ft_annual_lta), (12000, 24000, 0))
+        self.assertEqual(v.ft_annual_gross, 1219196)            # 1,01,599.70 x 12
+        self.assertEqual(v.ft_annual_fixed_pay, 1219196)
+        self.assertEqual(v.ft_monthly_fixed_pay, 101600)
+        self.assertEqual(v.ft_annual_pf_employer, 21600)
+        self.assertEqual(v.ft_annual_gratuity, 0)
+        self.assertEqual(v.ft_annual_ctc, 1240796)
+        self.assertEqual(v.ft_monthly_ctc, 103400)
+        self.assertEqual(v.ft_annual_fixed_pay + v.ft_annual_pf_employer + v.ft_annual_esic_employer
+                         + v.ft_annual_gratuity + v.ft_annual_variable_pay, v.ft_annual_ctc)
+
+    def test_deductions_are_what_is_deducted(self):
+        v = self.version
+        self.assertEqual(v.l10n_in_pf_employee_amount, 3000)
+        self.assertEqual(v.ft_annual_pf_employee, 36000)
+        self.assertEqual(v.ft_monthly_net_payable, 101000 - v.ft_monthly_total_deductions)
+
+    def test_payslip_keeps_paying_the_salary(self):
+        slip = self.env['hr.payslip'].create({
+            'name': 'November', 'employee_id': self.employee.id, 'date_from': '2026-11-01', 'date_to': '2026-11-30',
+            'struct_id': self.env.ref('ft_greythr_migration.greythr_structure').id})
+        slip.compute_sheet()
+        lines = {line.code: line.total for line in slip.line_ids}
+        self.assertEqual((lines['BASIC'], lines['GROSS'], lines['PF']), (50000, 101000, -3000))
+
+    def test_excel_monthly_column_follows_the_report(self):
+        rows = {label: (yearly, monthly) for kind, label, yearly, monthly in self.employee._ft_ctc_breakup_rows()}
+        self.assertEqual(rows['Basic Salary'], (603600, 50300))
+        self.assertEqual(rows['PF-Employer contribution'], (21600, 1800))
+        self.assertEqual(rows['Total CTC'], (1240796, 103400))
+        self.assertEqual(rows['PF-Employee'][1], 3000)
+
+    def test_salary_after_show_until_shows_odoo_breakup(self):
+        december = self.version.copy({'date_version': '2026-12-01'})
+        december.write({'wage': 105000, 'l10n_in_fixed_allowance': 32000})
+        self.assertFalse(december._ft_ctc_report())
+        self.assertEqual(december.ft_annual_basic, 600000)
+        self.assertEqual(december.ft_monthly_fixed_pay, 105000)
+        self.assertEqual(self.version.ft_annual_basic, 603600)     # November still shows the report

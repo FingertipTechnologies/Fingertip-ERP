@@ -1,5 +1,5 @@
 {'name': 'Fingertip greytHR Migration',
- 'version': '19.0.1.23.0',
+ 'version': '19.0.1.24.0',
  'author': 'Fingertip',
  'license': 'LGPL-3',
  'depends': ['l10n_in_hr_payroll', 'hr_payroll_account', 'mail'],
@@ -20,5 +20,6 @@
           'views/report_payslip_reference.xml',
           'views/salary_hold_views.xml',
           'views/yearly_salary_detail_views.xml',
-          'views/salary_revision_views.xml'],
+          'views/salary_revision_views.xml',
+          'views/ctc_report_views.xml'],
  'installable': True}
