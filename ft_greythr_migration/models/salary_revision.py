@@ -11,7 +11,9 @@ Agreed with HR (25-Nov-2026):
 - Special Allowance is the balance of the monthly wage.
 - Changing the wage leaves Basic, HRA, LTA and the other amounts as typed;
   only Special Allowance moves.
-- Gratuity follows a tick: 4.81% of Basic, in whole rupees, or nothing.
+- Gratuity follows a tick: 4.81% of Basic, in whole rupees, or nothing. HR may type
+  another amount (30-Nov-2026, HR's request): a typed amount is kept when Basic
+  changes; typing 4.81% of Basic again, or unticking, makes it automatic again.
 - Saving from the Payroll tab counts as reviewed.
 - The revision list in the greytHR Migration tab is view only.
 """
@@ -29,7 +31,7 @@ SALARY_FIELDS = (
     'wage', 'l10n_in_basic_salary_amount', 'l10n_in_hra', 'l10n_in_leave_travel_allowance',
     'l10n_in_meal_voucher_amount', 'l10n_in_phone_subscription', 'l10n_in_company_transport',
     'ft_children_education_allowance', 'ft_non_taxable_allowance', 'ft_annual_variable_pay',
-    'ft_gratuity_eligible', 'l10n_in_standard_allowance', 'l10n_in_performance_bonus',
+    'ft_gratuity_eligible', 'l10n_in_gratuity', 'l10n_in_standard_allowance', 'l10n_in_performance_bonus',
     'l10n_in_internet_subscription', 'l10n_in_esic_employee_percentage',
     'l10n_in_esic_employer_percentage', 'l10n_in_esic_employee_amount', 'l10n_in_esic_employer_amount',
 )
@@ -48,6 +50,11 @@ def _rupees(amount, rounding_method='HALF-UP'):
 class HrVersion(models.Model):
     _inherit = 'hr.version'
 
+    ft_gratuity_manual = fields.Boolean(
+        'Gratuity Typed by HR', groups='hr_payroll.group_hr_payroll_user', copy=True,
+        help='Set when HR typed a gratuity other than 4.81% of Basic; that amount is then kept.')
+    ft_gratuity_manual_amount = fields.Monetary(
+        'Typed Gratuity', groups='hr_payroll.group_hr_payroll_user', copy=True)
     ft_gratuity_eligible = fields.Boolean(
         'Gratuity Eligible', groups='hr_payroll.group_hr_payroll_user', tracking=True,
         help='Gratuity is provided for at 4.81% of Basic every month and counts in CTC.')
@@ -60,7 +67,11 @@ class HrVersion(models.Model):
     l10n_in_leave_travel_allowance = fields.Monetary(compute='_ft_compute_lta')
     l10n_in_standard_allowance = fields.Monetary(compute='_ft_compute_standard_allowance')
     l10n_in_performance_bonus = fields.Monetary(compute='_ft_compute_performance_bonus')
-    l10n_in_gratuity = fields.Monetary(compute='_ft_compute_gratuity')
+    l10n_in_gratuity = fields.Monetary(
+        compute='_ft_compute_gratuity',
+        help='Filled as 4.81% of Basic when Gratuity Eligible is ticked. Type another amount to '
+             'override it: a typed amount is kept when Basic changes. Typing 4.81% of Basic again '
+             'makes it automatic.')
 
     # Their percentage follows only the amount: a new Basic must not turn into
     # a new HRA or LTA through a recomputed percentage.
@@ -121,12 +132,32 @@ class HrVersion(models.Model):
     def _ft_compute_performance_bonus(self):
         self._ft_amount_of_basic('l10n_in_performance_bonus', 'l10n_in_performance_bonus_percentage')
 
-    @api.depends('l10n_in_basic_salary_amount', 'ft_gratuity_eligible')
+    @api.model
+    def _ft_auto_gratuity(self, basic, eligible):
+        return _rupees((basic or 0.0) * GRATUITY_RATE) if eligible else 0.0
+
+    @api.depends('l10n_in_basic_salary_amount', 'ft_gratuity_eligible', 'ft_gratuity_manual',
+                 'ft_gratuity_manual_amount')
     def _ft_compute_gratuity(self):
         for version in self:
-            version.l10n_in_gratuity = (
-                _rupees(version.l10n_in_basic_salary_amount * GRATUITY_RATE)
-                if version.country_code == 'IN' and version.ft_gratuity_eligible else 0.0)
+            if version.country_code != 'IN' or not version.ft_gratuity_eligible:
+                version.l10n_in_gratuity = 0.0
+            elif version.ft_gratuity_manual:
+                version.l10n_in_gratuity = version.ft_gratuity_manual_amount
+            else:
+                version.l10n_in_gratuity = self._ft_auto_gratuity(version.l10n_in_basic_salary_amount, True)
+
+    def _ft_gratuity_vals(self, vals):
+        """Typed gratuity -> kept as typed, unless it is the automatic amount."""
+        if 'ft_gratuity_eligible' in vals and not vals['ft_gratuity_eligible']:
+            return dict(vals, ft_gratuity_manual=False, ft_gratuity_manual_amount=0.0)
+        if 'l10n_in_gratuity' not in vals:
+            return vals
+        eligible = vals.get('ft_gratuity_eligible', self.ft_gratuity_eligible if self else False)
+        basic = vals.get('l10n_in_basic_salary_amount', self.l10n_in_basic_salary_amount if self else 0.0)
+        amount = vals['l10n_in_gratuity'] or 0.0
+        manual = bool(eligible) and abs(amount - self._ft_auto_gratuity(basic, True)) > 0.005
+        return dict(vals, ft_gratuity_manual=manual, ft_gratuity_manual_amount=amount if manual else 0.0)
 
     @api.depends('wage', 'l10n_in_basic_salary_amount', 'l10n_in_hra', 'l10n_in_standard_allowance',
                  'l10n_in_performance_bonus', 'l10n_in_leave_travel_allowance',
@@ -178,6 +209,7 @@ class HrVersion(models.Model):
 
     @api.model_create_multi
     def create(self, vals_list):
+        vals_list = [self.browse()._ft_gratuity_vals(vals) for vals in vals_list]
         versions = super().create(vals_list)
         if not self.env.context.get('ft_salary_sync'):
             # A version copied from the timeline keeps the revision it was copied
@@ -187,6 +219,11 @@ class HrVersion(models.Model):
         return versions
 
     def write(self, vals):
+        if ('l10n_in_gratuity' in vals or 'ft_gratuity_eligible' in vals) and len(self) > 1:
+            for version in self:
+                version.write(dict(vals))
+            return True
+        vals = self._ft_gratuity_vals(vals)
         if self.env.context.get('ft_salary_sync') or not set(SALARY_FIELDS).intersection(vals):
             return super().write(vals)
         self._ft_check_salary_editable()
@@ -310,6 +347,12 @@ class HrEmployee(models.Model):
 
     ft_gratuity_eligible = fields.Boolean(
         related='version_id.ft_gratuity_eligible', inherited=True, readonly=False,
+        groups='hr_payroll.group_hr_payroll_user')
+    ft_gratuity_manual = fields.Boolean(
+        related='version_id.ft_gratuity_manual', inherited=True, readonly=False,
+        groups='hr_payroll.group_hr_payroll_user')
+    ft_gratuity_manual_amount = fields.Monetary(
+        related='version_id.ft_gratuity_manual_amount', inherited=True, readonly=False,
         groups='hr_payroll.group_hr_payroll_user')
 
     @api.model_create_multi
