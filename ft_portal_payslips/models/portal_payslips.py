@@ -7,7 +7,7 @@ HR prints for that payslip.
 """
 from odoo import api, models
 
-EARNING_CATEGORIES = ('BASIC', 'ALW')
+EARNING_CATEGORIES = ('BASIC', 'ALW', 'FT_NTA')   # GROSS includes the non-taxable allowance, as greytHR's
 HISTORY_STRUCTURE = 'ft_greythr_migration.greythr_history_structure'
 
 

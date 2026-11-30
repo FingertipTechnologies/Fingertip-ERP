@@ -24,8 +24,9 @@
         <field name="code">FT_EMPLOYER</field>
         <field name="country_id" ref="base.in"/>
     </record>
-    <!-- Paid after gross: NET adds it, GROSS (and so PT and ESI) and the CTC
-         totals never see it. -->
+    <!-- Part of GROSS, as on greytHR's statement (HR, 30-Nov-2026), but not of the
+         bases that must leave a non-taxable allowance out: PT, ESI and the CTC lines
+         use GROSS less this category. NET adds it through GROSS's parts. -->
     <record id="greythr_nta_category" model="hr.salary.rule.category">
         <field name="name">Non-Taxable Allowance</field>
         <field name="code">FT_NTA</field>
@@ -119,7 +120,7 @@
         <field name="code">GROSS</field>
         <field name="condition_select">none</field>
         <field name="amount_select">code</field>
-        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW']</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW'] + categories['FT_NTA']</field>
         <field name="struct_id" ref="greythr_structure"/>
     </record>
     <record id="greythr_rule_pt" model="hr.salary.rule">
@@ -139,7 +140,7 @@ if isinstance(tax_slabs, dict):
 else:
     slabs = tax_slabs
 for amount, (lower, upper) in slabs:
-    if float(lower) &lt;= categories['GROSS'] &lt;= float(upper):
+    if float(lower) &lt;= categories['GROSS'] - categories['FT_NTA'] &lt;= float(upper):
         result = -amount
         break
         </field>
@@ -197,11 +198,11 @@ for amount, (lower, upper) in slabs:
         <field name="condition_select">python</field>
         <field name="condition_python">
 threshold = payslip._rule_parameter('l10n_in_esicf_value')
-result = version.l10n_in_esic and version.l10n_in_esic_employee_percentage and version.l10n_in_esic_employer_percentage and categories['GROSS'] &lt;= threshold
+result = version.l10n_in_esic and version.l10n_in_esic_employee_percentage and version.l10n_in_esic_employer_percentage and categories['GROSS'] - categories['FT_NTA'] &lt;= threshold
         
 result = result and employee.greythr_esi_eligible</field>
         <field name="amount_select">code</field>
-        <field name="amount_python_compute">result = -payslip._greythr_esic_employee(categories['GROSS'])</field>
+        <field name="amount_python_compute">result = -payslip._greythr_esic_employee(categories['GROSS'] - categories['FT_NTA'])</field>
         <field name="struct_id" ref="greythr_structure"/>
     </record>
     <record id="greythr_rule_esicf" model="hr.salary.rule">
@@ -212,7 +213,7 @@ result = result and employee.greythr_esi_eligible</field>
         <field name="condition_select">none</field>
         <field name="condition_python">
 threshold = payslip._rule_parameter('l10n_in_esicf_value')
-result = version.l10n_in_esic and version.l10n_in_esic_employee_percentage and version.l10n_in_esic_employer_percentage and categories['GROSS'] &lt;= threshold
+result = version.l10n_in_esic and version.l10n_in_esic_employee_percentage and version.l10n_in_esic_employer_percentage and categories['GROSS'] - categories['FT_NTA'] &lt;= threshold
         </field>
         <field name="amount_select">code</field>
         <field name="amount_python_compute">result = payslip._greythr_component('full_employer_esic')</field>
@@ -356,7 +357,7 @@ result = categories['BASIC'] + categories['ALW'] + categories['DED'] + categorie
     <record id="greythr_rule_nta" model="hr.salary.rule">
         <field name="name">Non-Taxable Allowance</field>
         <field name="code">NTA</field>
-        <field name="sequence">190</field>
+        <field name="sequence">95</field>
         <field name="category_id" ref="greythr_nta_category"/>
         <field name="struct_id" ref="greythr_structure"/>
         <field name="condition_select">python</field>
@@ -442,7 +443,7 @@ result = categories['BASIC'] + categories['ALW'] + categories['DED'] + categorie
         <field name="struct_id" ref="greythr_structure"/>
         <field name="condition_select">none</field>
         <field name="amount_select">code</field>
-        <field name="amount_python_compute">result = categories['GROSS'] + categories['FT_EMPLOYER']</field>
+        <field name="amount_python_compute">result = categories['GROSS'] - categories['FT_NTA'] + categories['FT_EMPLOYER']</field>
     </record>
     <record id="greythr_rule_ctc_diff" model="hr.salary.rule">
         <field name="name">Source CTC Difference (Information)</field>
@@ -455,6 +456,6 @@ result = categories['BASIC'] + categories['ALW'] + categories['DED'] + categorie
         <!-- Variable pay is outside monthly CTC by design, so it is removed
              from gross before this reconciliation; leaving it in would report a
              CTC shortfall in every quarter a payout lands. -->
-        <field name="amount_python_compute">result = payslip._greythr_round(payslip._greythr_ctc().monthly_ctc * payslip._greythr_factor() - (categories['GROSS'] - payslip.ft_variable_pay_amount) - categories['FT_EMPLOYER'])</field>
+        <field name="amount_python_compute">result = payslip._greythr_round(payslip._greythr_ctc().monthly_ctc * payslip._greythr_factor() - (categories['GROSS'] - categories['FT_NTA'] - payslip.ft_variable_pay_amount) - categories['FT_EMPLOYER'])</field>
     </record>
 </odoo>

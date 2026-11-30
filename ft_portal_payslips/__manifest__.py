@@ -1,6 +1,6 @@
 {
     'name': 'Employee Portal: Payslips',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.0.1',
     'category': 'Human Resources/Payroll',
     'summary': 'Employees see and download their paid payslips on the employee portal',
     'author': 'Fingertip',
