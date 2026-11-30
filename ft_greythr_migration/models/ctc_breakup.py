@@ -1,4 +1,11 @@
 from odoo import api, fields, models
+from odoo.tools import float_round
+
+
+def _rupees(amount):
+    """The breakup shows whole rupees (HR, 30-Nov-2026): a wage with paise
+    must not turn 4,00,000 into 4,00,000.08."""
+    return float_round(amount or 0.0, precision_digits=0, rounding_method='HALF-UP')
 
 # Annual field -> the monthly field it is twelve times.
 #
@@ -113,6 +120,9 @@ class HrVersion(models.Model):
     ft_annual_gross = fields.Monetary(
         'Gross Total (Yearly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP,
         help='Monthly gross salary x 12. Also shown as Fixed Pay, which it equals.')
+    ft_monthly_fixed_pay = fields.Monetary(
+        'Fixed Pay (Monthly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP,
+        help='Monthly gross salary in whole rupees.')
     ft_monthly_variable_pay = fields.Monetary(
         'Variable Pay (Monthly)', compute='_compute_ft_ctc_totals', groups=PAYROLL_GROUP,
         help='Annual variable pay target divided by twelve. A CTC figure only: the '
@@ -144,10 +154,10 @@ class HrVersion(models.Model):
     def _compute_ft_annual_components(self):
         for version in self:
             for annual, monthly in ANNUAL_FROM_MONTHLY.items():
-                version[annual] = (version[monthly] or 0.0) * 12
+                version[annual] = _rupees((version[monthly] or 0.0) * 12)
             if sheet := version.sudo()._ft_sheet_ctc():
                 for annual, source in ANNUAL_FROM_SHEET.items():
-                    version[annual] = sheet[source]
+                    version[annual] = _rupees(sheet[source])
 
     @api.depends('l10n_in_pt', 'pt_rule_parameter_id', 'l10n_in_gross_salary',
                  'sex', 'date_version')
@@ -191,20 +201,23 @@ class HrVersion(models.Model):
             # of the fixed breakup, deductions and net pay: the real payouts are
             # typed on payslips on performance (Variable Pay tab).
             monthly_variable = (version.ft_annual_variable_pay or 0.0) / 12.0
-            version.ft_annual_gross = gross * 12
-            version.ft_monthly_variable_pay = monthly_variable
-            version.ft_annual_ctc = (gross + employer) * 12 + version.ft_annual_variable_pay
-            version.ft_monthly_ctc = gross + employer + monthly_variable
-            version.ft_monthly_total_deductions = deductions
-            version.ft_annual_total_deductions = deductions * 12
-            version.ft_monthly_net_payable = gross - deductions
-            version.ft_annual_net_payable = (gross - deductions) * 12
+            # Every figure of the breakup is shown in whole rupees; each total is
+            # the rounded exact total, not a sum of rounded lines.
+            version.ft_monthly_fixed_pay = _rupees(gross)
+            version.ft_annual_gross = _rupees(gross * 12)
+            version.ft_monthly_variable_pay = _rupees(monthly_variable)
+            version.ft_annual_ctc = _rupees((gross + employer) * 12 + version.ft_annual_variable_pay)
+            version.ft_monthly_ctc = _rupees(gross + employer + monthly_variable)
+            version.ft_monthly_total_deductions = _rupees(deductions)
+            version.ft_annual_total_deductions = _rupees(deductions * 12)
+            version.ft_monthly_net_payable = _rupees(gross - deductions)
+            version.ft_annual_net_payable = _rupees((gross - deductions) * 12)
             version.ft_annual_fixed_pay = version.ft_annual_gross
             if sheet := version.sudo()._ft_sheet_ctc():
                 # greytHR's own figures from the CTC sheet.
-                version.ft_annual_fixed_pay = sheet.annual_fixed_pay
-                version.ft_annual_ctc = sheet.annual_ctc
-                version.ft_monthly_ctc = sheet.monthly_ctc
+                version.ft_annual_fixed_pay = _rupees(sheet.annual_fixed_pay)
+                version.ft_annual_ctc = _rupees(sheet.annual_ctc)
+                version.ft_monthly_ctc = _rupees(sheet.monthly_ctc)
 
 
 def _related(name):
@@ -246,6 +259,7 @@ class HrEmployee(models.Model):
     ft_annual_professional_tax = _related('ft_annual_professional_tax')
     ft_annual_gross = _related('ft_annual_gross')
     ft_annual_fixed_pay = _related('ft_annual_fixed_pay')
+    ft_monthly_fixed_pay = _related('ft_monthly_fixed_pay')
     ft_monthly_variable_pay = _related('ft_monthly_variable_pay')
     ft_monthly_ctc = _related('ft_monthly_ctc')
     ft_annual_ctc = _related('ft_annual_ctc')
