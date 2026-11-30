@@ -66,20 +66,20 @@ class TestPayrollComputation(TransactionCase):
                                 ('ft_annual_lta', 1000), ('ft_annual_gross', 40900),
                                 ('ft_annual_pf_employer', 3000), ('ft_annual_gratuity', 1010.10),
                                 ('ft_annual_pf_employee', 3000)):
-            self.assertAlmostEqual(v[annual], monthly * 12, places=2, msg=annual)
+            self.assertAlmostEqual(v[annual], round(monthly * 12), places=2, msg=annual)   # whole rupees
 
     def test_breakup_yearly_column_adds_up_to_total_ctc(self):
         v = self.version
         lines = (v.ft_annual_fixed_pay + v.ft_annual_variable_pay + v.ft_annual_pf_employer
                  + v.ft_annual_esic_employer + v.ft_annual_gratuity + v.ft_annual_lwf_employer)
-        self.assertAlmostEqual(v.ft_annual_ctc, lines, places=2)
-        # 40,900 x 12 + (3,000 + 1,010.10) x 12 + 36,000
-        self.assertAlmostEqual(v.ft_annual_ctc, 574921.20, places=2)
+        self.assertAlmostEqual(v.ft_annual_ctc, lines, delta=1)   # lines and total rounded on their own
+        # 40,900 x 12 + (3,000 + 1,010.10) x 12 + 36,000 = 5,74,921.20, shown 5,74,921
+        self.assertAlmostEqual(v.ft_annual_ctc, 574921, places=2)
 
     def test_breakup_monthly_ctc_is_a_twelfth_of_yearly(self):
         v = self.version
-        self.assertAlmostEqual(v.ft_monthly_ctc, 40900 + 3000 + 1010.10 + 3000, places=2)
-        self.assertAlmostEqual(v.ft_monthly_ctc * 12, v.ft_annual_ctc, delta=0.06)
+        self.assertAlmostEqual(v.ft_monthly_ctc, 47910, places=2)   # 47,910.10 in whole rupees
+        self.assertAlmostEqual(v.ft_monthly_ctc * 12, v.ft_annual_ctc, delta=6)
 
     def test_breakup_net_is_gross_less_deductions(self):
         v = self.version
@@ -122,10 +122,31 @@ class TestPayrollComputation(TransactionCase):
         self.assertEqual([str(d) for d in versions.mapped('date_version')], ['2026-12-01', '2027-01-01'])
         self.assertEqual(versions[0].wage, 40900)
         self.assertEqual(versions[1].wage, 94722)
-        self.assertAlmostEqual(versions[1].ft_monthly_ctc, 100000.06, places=2)
-        self.assertAlmostEqual(versions[1].ft_annual_ctc, 1200000.72, places=2)
+        self.assertAlmostEqual(versions[1].ft_monthly_ctc, 100000, places=2)    # 1,00,000.06 shown whole
+        self.assertAlmostEqual(versions[1].ft_annual_ctc, 1200001, places=2)    # 12,00,000.72 shown whole
         self.assertEqual(self._slip()['GROSS'], 40900)
         january = self._slip(date_from='2027-01-01', date_to='2027-01-31')
         self.assertEqual(january['GROSS'], 94722)
         self.assertEqual(january['PF'], -3000)
         self.assertAlmostEqual(january['NET'], 94722 - 3000 + january.get('PT', 0), places=2)
+
+    def test_month_with_unpaid_days_sums_the_rounded_components(self):
+        """Like greytHR: 1 day without pay of 30 on 27,200 / 10,880 / 16,320 is
+        26,293 + 10,517 + 15,776 = 52,586, not round(54,400 x 29/30) = 52,587."""
+        ctc = self.ctc.copy({'effective_date': '2027-04-01', 'full_basic': 27200, 'full_hra': 10880,
+                             'full_special_allowance': 16320, 'full_meal_allowance': 0, 'full_leave_travel_allowance': 0,
+                             'full_gratuity': 0, 'monthly_gross': 54400, 'annual_variable_pay': 0, 'master_pf_basic': 27200})
+        ctc.action_apply_to_payroll()
+        attendance = self.env.ref('hr_work_entry.work_entry_type_attendance')
+        unpaid = self.env.ref('hr_work_entry.work_entry_type_unpaid_leave')
+        slip = self.env['hr.payslip'].create({
+            'name': 'LOP month', 'employee_id': self.employee.id, 'struct_id': self.structure.id,
+            'date_from': '2027-04-01', 'date_to': '2027-04-30',
+            'version_id': self.employee.version_ids.filtered(lambda v: str(v.date_version) == '2027-04-01').id,
+            'worked_days_line_ids': [Command.create({'work_entry_type_id': attendance.id, 'number_of_days': 20, 'number_of_hours': 160}),
+                                     Command.create({'work_entry_type_id': unpaid.id, 'number_of_days': 1, 'number_of_hours': 8})]})
+        slip.compute_sheet()
+        lines = {line.code: line.total for line in slip.line_ids}
+        self.assertEqual((lines['BASIC'], lines['HRA'], lines['SPL']), (26293, 10517, 15776))
+        self.assertEqual(lines.get('GROSS_RECON', 0), 0)
+        self.assertEqual(lines['GROSS'], 52586)

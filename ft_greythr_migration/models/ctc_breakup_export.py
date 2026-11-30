@@ -43,7 +43,7 @@ class HrEmployee(models.Model):
         ]
         rows = [
             ('header', 'Particulars:', 'Yearly', 'Monthly'),
-            ('line', 'Fixed Pay', v.ft_annual_fixed_pay, v.l10n_in_gross_salary),
+            ('line', 'Fixed Pay', v.ft_annual_fixed_pay, v.ft_monthly_fixed_pay),
             ('line', 'Variable Pay', v.ft_annual_variable_pay, v.ft_monthly_variable_pay),
             ('line', 'PF-Employer contribution', v.ft_annual_pf_employer, v.l10n_in_pf_employer_amount),
             ('line', 'ESI-Employer contribution', v.ft_annual_esic_employer, v.l10n_in_esic_employer_amount),
@@ -63,7 +63,7 @@ class HrEmployee(models.Model):
         rows += [('line', label, v[yearly], v[monthly]) for label, yearly, monthly in optional if v[yearly]]
         rows += [
             ('line', 'Special Allowance', v.ft_annual_fixed_allowance, v.l10n_in_fixed_allowance),
-            ('gross', 'Gross Total', v.ft_annual_gross, v.l10n_in_gross_salary),
+            ('gross', 'Gross Total', v.ft_annual_gross, v.ft_monthly_fixed_pay),
             ('blank', '', None, None),
             ('section', 'Deductions:', None, None),
             ('line', 'Food Coupon-(Optional)', 0, 0),

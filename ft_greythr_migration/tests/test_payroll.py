@@ -409,7 +409,7 @@ class TestGreythrPayroll(TransactionCase):
         # The residual absorbs the meal allowance rather than stacking on top.
         self.assertAlmostEqual(version.l10n_in_fixed_allowance, 38713.57, 2)
         # And the yearly panel follows from it.
-        self.assertAlmostEqual(version.ft_annual_gross, 146379.57 * 12, 2)
+        self.assertAlmostEqual(version.ft_annual_gross, 1756555, 2)   # 146,379.57 x 12, whole rupees
 
     def test_33_gross_still_equals_wage_without_add_ons(self):
         """No meal or phone: behaviour is unchanged from standard l10n_in."""

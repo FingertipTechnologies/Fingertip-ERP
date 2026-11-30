@@ -422,14 +422,15 @@ result = categories['BASIC'] + categories['ALW'] + categories['DED'] + categorie
         <field name="struct_id" ref="greythr_structure"/>
         <field name="condition_select">none</field>
         <field name="amount_select">code</field>
-        <!-- Variable pay is added back before reconciling: this rule exists to
-             plug the FIXED gross up to paid_amount, and VAR_PAY (sequence 98)
-             is already inside categories['ALW'] by the time it runs. Without
-             the add-back it would subtract the variable pay straight out again
-             and net salary would not move at all. The paid amount is rounded
-             to whole rupees first, so per-component rounding never shows up
-             as a paise-level reconciliation line. -->
-        <field name="amount_python_compute">result = payslip._greythr_round(payslip.paid_amount) - categories['BASIC'] - categories['ALW'] + payslip.ft_variable_pay_amount</field>
+        <!-- A full month pays exactly the salary record's gross: the line plugs
+             any rounding of the components (and a real record gap) up to the
+             rounded paid amount. Variable pay (VAR_PAY, sequence 98) is already
+             inside categories['ALW'], so it is added back.
+             A month with unpaid days pays, like greytHR, the sum of each
+             pro-rated component rounded on its own; only a real record gap
+             (Gross Difference >= 1 rupee) is added, pro-rated. Plugging the
+             rounding there made such months 1 rupee off greytHR (30-Nov-2026). -->
+        <field name="amount_python_compute">result = (payslip._greythr_round(payslip.paid_amount) - categories['BASIC'] - categories['ALW'] + payslip.ft_variable_pay_amount) if payslip._greythr_factor() &gt;= 0.999999 else payslip._greythr_component('gross_difference')</field>
     </record>
     <record id="greythr_rule_ctc_total" model="hr.salary.rule">
         <field name="name">Calculated Employer CTC</field>
