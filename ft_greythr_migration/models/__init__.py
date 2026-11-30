@@ -6,6 +6,7 @@ from . import payroll_structure
 from . import payslip_run
 from . import variable_pay
 from . import ctc_breakup
+from . import ctc_report
 from . import res_bank
 from . import probation
 from . import professional_tax

@@ -32,6 +32,8 @@ class HrEmployee(models.Model):
         """
         self.ensure_one()
         v = self.sudo().version_id
+        # Monthly amount of each line (greytHR's CTC report where it applies), whole rupees.
+        m = {name: _rupees(amount) for name, amount in v._ft_breakup_monthly().items()}
         optional = [
             # (label, yearly field, monthly field) shown only when not zero
             ('Children Education Allowance', 'ft_annual_children_education', 'ft_children_education_allowance'),
@@ -45,24 +47,24 @@ class HrEmployee(models.Model):
             ('header', 'Particulars:', 'Yearly', 'Monthly'),
             ('line', 'Fixed Pay', v.ft_annual_fixed_pay, v.ft_monthly_fixed_pay),
             ('line', 'Variable Pay', v.ft_annual_variable_pay, v.ft_monthly_variable_pay),
-            ('line', 'PF-Employer contribution', v.ft_annual_pf_employer, v.l10n_in_pf_employer_amount),
-            ('line', 'ESI-Employer contribution', v.ft_annual_esic_employer, v.l10n_in_esic_employer_amount),
-            ('line', 'Gratuity', v.ft_annual_gratuity, v.l10n_in_gratuity),
+            ('line', 'PF-Employer contribution', v.ft_annual_pf_employer, m['ft_annual_pf_employer']),
+            ('line', 'ESI-Employer contribution', v.ft_annual_esic_employer, m['ft_annual_esic_employer']),
+            ('line', 'Gratuity', v.ft_annual_gratuity, m['ft_annual_gratuity']),
         ]
         if v.ft_annual_lwf_employer:
             rows.append(('line', 'LWF-Employer contribution', v.ft_annual_lwf_employer,
-                         v.l10n_in_lwf_employer_contribution))
+                         m['ft_annual_lwf_employer']))
         rows += [
             ('total', 'Total CTC', v.ft_annual_ctc, v.ft_monthly_ctc),
             ('section', 'Fixed Salary break up:', None, None),
-            ('line', 'Basic Salary', v.ft_annual_basic, v.l10n_in_basic_salary_amount),
-            ('line', 'HRA', v.ft_annual_hra, v.l10n_in_hra),
-            ('line', 'Food Coupon/Meal Allowances', v.ft_annual_meal, v.l10n_in_meal_voucher_amount),
-            ('line', 'LTA', v.ft_annual_lta, v.l10n_in_leave_travel_allowance),
+            ('line', 'Basic Salary', v.ft_annual_basic, m['ft_annual_basic']),
+            ('line', 'HRA', v.ft_annual_hra, m['ft_annual_hra']),
+            ('line', 'Food Coupon/Meal Allowances', v.ft_annual_meal, m['ft_annual_meal']),
+            ('line', 'LTA', v.ft_annual_lta, m['ft_annual_lta']),
         ]
-        rows += [('line', label, v[yearly], v[monthly]) for label, yearly, monthly in optional if v[yearly]]
+        rows += [('line', label, v[yearly], m[yearly]) for label, yearly, _monthly in optional if v[yearly]]
         rows += [
-            ('line', 'Special Allowance', v.ft_annual_fixed_allowance, v.l10n_in_fixed_allowance),
+            ('line', 'Special Allowance', v.ft_annual_fixed_allowance, m['ft_annual_fixed_allowance']),
             ('gross', 'Gross Total', v.ft_annual_gross, v.ft_monthly_fixed_pay),
             ('blank', '', None, None),
             ('section', 'Deductions:', None, None),

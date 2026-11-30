@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_ft_greythr_ctc_report_list" model="ir.ui.view">
+        <field name="name">ft.greythr.ctc.report.list</field>
+        <field name="model">ft.greythr.ctc.report</field>
+        <field name="arch" type="xml">
+            <list editable="bottom">
+                <field name="employee_code"/>
+                <field name="employee_id" optional="show"/>
+                <field name="employee_name" optional="hide"/>
+                <field name="effective_date"/>
+                <field name="show_until"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="full_basic"/>
+                <field name="full_hra"/>
+                <field name="full_special_allowance"/>
+                <field name="full_meal_allowance" optional="show"/>
+                <field name="full_leave_travel_allowance" optional="show"/>
+                <field name="full_children_education_allowance" optional="show"/>
+                <field name="full_conveyance" optional="hide"/>
+                <field name="full_telephone_charges" optional="hide"/>
+                <field name="full_medical_allowance" optional="hide"/>
+                <field name="full_consultancy_fees" optional="hide"/>
+                <field name="full_attire_allowance" optional="hide"/>
+                <field name="full_book_and_periodicals" optional="hide"/>
+                <field name="full_employer_esic" optional="show"/>
+                <field name="full_gratuity"/>
+                <field name="monthly_gross"/>
+                <field name="monthly_pf_employer" optional="show"/>
+                <field name="annual_variable_pay" optional="show"/>
+                <field name="monthly_ctc"/>
+                <field name="annual_ctc"/>
+                <field name="pf_base_limit" optional="hide"/>
+                <field name="eligible_for_pf" optional="hide"/>
+                <field name="master_pf_basic" optional="hide"/>
+                <field name="remarks" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ft_greythr_ctc_report_search" model="ir.ui.view">
+        <field name="name">ft.greythr.ctc.report.search</field>
+        <field name="model">ft.greythr.ctc.report</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_code"/>
+                <field name="employee_id"/>
+                <filter name="no_employee" string="Employee not found" domain="[('employee_id', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ft_greythr_ctc_report" model="ir.actions.act_window">
+        <field name="name">greytHR CTC Report</field>
+        <field name="res_model">ft.greythr.ctc.report</field>
+        <field name="view_mode">list</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Import greytHR's CTC Breakup Report</p>
+            <p>Each row is shown on the employee's Annual CTC Breakup for salaries dated from its
+               Effective Date up to Show Until. Payslips are not affected.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_ft_greythr_ctc_report" name="greytHR CTC Report" action="action_ft_greythr_ctc_report"
+              parent="hr_work_entry_enterprise.menu_hr_payroll_configuration" sequence="90"
+              groups="hr_payroll.group_hr_payroll_user"/>
+</odoo>
