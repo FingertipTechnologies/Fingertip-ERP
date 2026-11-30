@@ -8,7 +8,7 @@
          accounts, so validating never posts a journal entry (see
          models/history.py). -->
     <record id="greythr_history_structure" model="hr.payroll.structure">
-        <field name="name">Fingertip: greytHR History</field>
+        <field name="name">Fingertip History</field>
         <field name="code">FT_GREYTHR_HIST</field>
         <field name="country_id" ref="base.in"/>
         <field name="type_id" ref="greythr_structure_type"/>
