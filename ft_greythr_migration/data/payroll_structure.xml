@@ -1,13 +1,13 @@
 <?xml version='1.0' encoding='utf-8'?>
 <odoo>
     <record id="greythr_structure_type" model="hr.payroll.structure.type">
-        <field name="name">Fingertip: greytHR Monthly</field>
+        <field name="name">Fingertip Monthly</field>
         <field name="country_id" ref="base.in"/>
         <field name="wage_type">monthly</field>
         <field name="default_schedule_pay">monthly</field>
     </record>
     <record id="greythr_structure" model="hr.payroll.structure">
-        <field name="name">Fingertip: greytHR Monthly</field>
+        <field name="name">Fingertip Monthly</field>
         <field name="code">FT_GREYTHR</field>
         <field name="country_id" ref="base.in"/>
         <field name="type_id" ref="greythr_structure_type"/>

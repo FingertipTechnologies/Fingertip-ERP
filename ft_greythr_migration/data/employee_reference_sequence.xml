@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Employee Reference of new employees: FT0186, FT0187, ... (HR, 30-Nov-2026).
+         Prefix and padding can be changed in Settings > Technical > Sequences. -->
+  <data noupdate="1">
+    <record id="sequence_employee_reference" model="ir.sequence">
+        <field name="name">Employee Reference</field>
+        <field name="code">ft.employee.reference</field>
+        <field name="prefix">FT</field>
+        <field name="padding">4</field>
+        <field name="number_increment">1</field>
+        <field name="company_id" eval="False"/>
+    </record>
+  </data>
+    <!-- Every install / update: continue after the highest FT number already used. -->
+    <function model="hr.employee" name="_ft_sync_employee_reference_sequence"/>
+</odoo>
