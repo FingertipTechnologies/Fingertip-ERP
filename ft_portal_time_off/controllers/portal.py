@@ -46,6 +46,13 @@ class TimeOffPortal(CustomerPortal):
         })
         return request.render('ft_portal_time_off.portal_my_time_off', values)
 
+    @http.route('/my/portal-theme', type='jsonrpc', auth='user')
+    def portal_theme(self, theme):
+        if theme not in ('auto', 'light', 'dark'):
+            raise ValidationError(request.env._('Unknown appearance.'))
+        request.env.user.sudo().ft_portal_theme = theme
+        return theme
+
     @http.route('/my/time-off/preview', type='jsonrpc', auth='user')
     def portal_time_off_preview(self, **data):
         return self._ft_time_off()._preview(request.env.user, data)

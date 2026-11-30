@@ -21,9 +21,11 @@ $ft-radius: 14px;
 }
 
 .o_ft_timeoff, .o_ft_home_card { @include ft-light; }
+// Automatic follows the device; Bright and Dark (user menu) override it.
 @media (prefers-color-scheme: dark) {
-    .o_ft_timeoff { @include ft-dark; }
+    .o_ft_timeoff:not([data-ft-theme="light"]) { @include ft-dark; }
 }
+.o_ft_timeoff[data-ft-theme="dark"] { @include ft-dark; }
 body:has(.o_ft_timeoff) { background: var(--ft-bg, #fff); }
 
 .o_ft_home_card {
@@ -296,6 +298,11 @@ body:has(.o_ft_timeoff) { background: var(--ft-bg, #fff); }
     .o_ft_menu a { display: flex; gap: 10px; align-items: center; padding: 9px 12px; border-radius: 8px; color: inherit; text-decoration: none; font-weight: 500; }
     .o_ft_menu a:hover { background: var(--ft-surface); }
     .o_ft_menu hr { border: 0; border-top: 1px solid var(--ft-line); margin: 4px 0; opacity: 1; }
+    .o_ft_theme { padding: 6px 8px 8px; }
+    .o_ft_theme > span { display: block; font-size: 12.5px; color: var(--ft-muted); margin: 0 4px 6px; }
+    .o_ft_theme_opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; background: var(--ft-surface); border-radius: 10px; padding: 3px; }
+    .o_ft_theme_opts button { border: 0; background: none; color: var(--ft-ink); font-weight: 600; font-size: 13px; padding: 7px 4px; border-radius: 8px; cursor: pointer; min-height: 36px; }
+    .o_ft_theme_opts button[aria-pressed="true"] { background: var(--ft-raised); color: var(--ft-accent-deep); box-shadow: 0 1px 3px rgba(0, 0, 0, .18); }
 
     .o_ft_eyebrow { font-size: 12px; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; color: var(--ft-muted); }
     .o_ft_dash .o_ft_hero { padding-block: 24px 4px; }
