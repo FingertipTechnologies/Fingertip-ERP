@@ -404,3 +404,35 @@ body:has(.o_ft_timeoff) { background: var(--ft-bg, #fff); }
 @keyframes o_ft_breathe { 0%, 100% { transform: scaleX(1); } 50% { transform: scaleX(.85); } }
 @keyframes o_ft_rise { from { transform: translateY(14px) rotateX(8deg); } to { transform: none; } }
 @keyframes o_ft_drop { from { transform: translateY(-16px) rotateX(-40deg); } to { transform: none; } }
+
+// Phone layout (HR, 1-Dec-2026). Phone widths only: desktop and tablet are unchanged.
+@media (max-width: 576px) {
+    .o_ft_timeoff {
+        // Header: account menu at the right edge, tabs on their own row.
+        .o_ft_bar .o_ft_wrap { gap: 10px 12px; }
+        .o_ft_who { margin-left: auto; }
+
+        // Time Off top: the cube sits small beside the title instead of filling the screen.
+        .o_ft_hero { grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+        .o_ft_hero .o_ft_stage { zoom: .55; justify-self: end; }
+
+        // Balances: two compact cards per row.
+        .o_ft_balances { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+        .o_ft_bal { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 14px; }
+        .o_ft_bal .o_ft_ring { width: 46px; height: 46px; }
+        .o_ft_bal .o_ft_ring b { font-size: 15px; }
+        .o_ft_unpaid .o_ft_ring b { font-size: 11px; }
+
+        // Your leave: date block on the left, the details beside it, length and status on one line.
+        .o_ft_row { grid-template-columns: 52px minmax(0, 1fr) auto; gap: 6px 12px; padding: 12px; align-items: start; }
+        .o_ft_row .o_ft_chip { grid-row: 1 / span 2; padding: 5px 2px; }
+        .o_ft_row .o_ft_chip b { font-size: 20px; }
+        .o_ft_row .o_ft_what { grid-column: 2 / span 2; }
+        .o_ft_row .o_ft_days { grid-column: 2; grid-row: 2; justify-self: start; text-align: left; align-self: center; }
+        .o_ft_row .o_ft_st { grid-column: 3; grid-row: 2; justify-self: end; align-self: center; }
+
+        // Team calendar: names on up to two lines rather than cut off after a few letters.
+        .o_ft_strip .o_ft_sname { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+            white-space: normal; line-height: 1.25; padding-block: 8px; align-self: stretch; align-content: center; }
+    }
+}
