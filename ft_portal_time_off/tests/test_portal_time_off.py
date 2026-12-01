@@ -360,6 +360,25 @@ class TestPortalLogins(TransactionCase):
             self.assertIn(text, message)
         self.assertEqual(result['params']['type'], 'warning')
 
+    def test_invitation_comes_from_the_time_off_sender(self):
+        """Create Portal User sends the invitation from Settings > Time Off > Emails From."""
+        self.env.ref('auth_signup.portal_set_password_email').auto_delete = False
+        self.env.company.ft_time_off_email_from = 'Fingertip <support@example.com>'
+        employee = self.employee('Invited Joiner', 'invited.joiner@example.com')
+        employee.action_ft_create_portal_users()
+        mail = self.env['mail.mail'].search([('recipient_ids', 'in', employee.work_contact_id.ids)], order='id desc', limit=1)
+        self.assertEqual(mail.email_from, 'Fingertip <support@example.com>')
+
+    def test_other_portal_invitations_keep_odoo_sender(self):
+        self.env.ref('auth_signup.portal_set_password_email').auto_delete = False
+        self.env.company.ft_time_off_email_from = 'Fingertip <support@example.com>'
+        partner = self.env['res.partner'].create({'name': 'Customer', 'email': 'customer@example.com'})
+        wizard = self.env['portal.wizard'].create({'partner_ids': [(6, 0, partner.ids)]})
+        wizard.user_ids.action_grant_access()
+        mail = self.env['mail.mail'].search([('recipient_ids', 'in', partner.ids)], order='id desc', limit=1)
+        self.assertTrue(mail)
+        self.assertNotIn('support@example.com', mail.email_from or '')
+
     def test_create_portal_users_needs_access_rights(self):
         employee = self.employee('Someone', 'someone@example.com')
         hr_officer = new_test_user(self.env, login='hr_officer', groups='base.group_user,hr.group_hr_user')
