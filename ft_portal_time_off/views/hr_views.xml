@@ -61,7 +61,7 @@ if employees:
                         <field name="ft_time_off_hr_ids" widget="many2many_tags" options="{'no_create': True}"/>
                     </setting>
                     <setting id="ft_time_off_email_from_setting" string="Emails From"
-                             help="Sender of the time off emails. Replies go to the HR for Time Off.">
+                             help="Sender of the time off emails and of the portal invitations from Create Portal User. Replies to time off emails go to the HR for Time Off.">
                         <field name="ft_time_off_email_from" class="w-100"/>
                     </setting>
                 </block>

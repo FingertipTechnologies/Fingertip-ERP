@@ -12,4 +12,5 @@ class ResCompany(models.Model):
              'decision and withdrawal.')
     ft_time_off_email_from = fields.Char(
         string='Time Off Emails From', default='Fingertip Time Off <support@fingertipplus.com>',
-        help='Sender of the portal time off emails. Replies go to the HR for Time Off.')
+        help='Sender of the portal time off emails and of the portal invitations sent by Create Portal User. '
+             'Replies to time off emails go to the HR for Time Off.')

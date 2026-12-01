@@ -86,7 +86,8 @@ class HrEmployee(models.Model):
             else:
                 wizard = self.env['portal.wizard'].sudo().create({'partner_ids': [Command.set(partner.ids)]})
                 wizard.user_ids.email = email
-                wizard.user_ids.action_grant_access()
+                wizard.user_ids.with_context(
+                    ft_invitation_email_from=employee.company_id.ft_time_off_email_from).action_grant_access()
                 invited.append(employee.name)
 
         lines = []
