@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Salary statement columns: shown when the list is opened from a pay run,
+         hidden (but available) on the Payslips menu. -->
+    <record id="view_hr_payslip_tree_salary_statement" model="ir.ui.view">
+        <field name="name">hr.payslip.list.salary.statement</field>
+        <field name="model">hr.payslip</field>
+        <field name="inherit_id" ref="hr_payroll.view_hr_payslip_tree"/>
+        <field name="arch" type="xml">
+            <field name="employee_reference" position="attributes">
+                <attribute name="string">Employee No</attribute>
+                <attribute name="options">{'payrun_optional': 'show'}</attribute>
+            </field>
+            <field name="net_wage" position="before">
+                <field name="ft_st_join_date" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_left" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_status" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_days" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_lop" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_effective_days" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_basic" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_hra" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_special" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_education" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_meal" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_lta" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_other_earnings" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_non_taxable" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_gross" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_pf" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_esi" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_pt" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_income_tax" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_other_deduction" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_total_deductions" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+            </field>
+        </field>
+    </record>
+
+    <!-- Salary master: every dated CTC record, in the columns of greytHR's
+         CTC Breakup Report. Read-only; salaries are changed on the employee. -->
+    <record id="view_ft_greythr_ctc_breakup_list" model="ir.ui.view">
+        <field name="name">ft.greythr.ctc.breakup.list</field>
+        <field name="model">ft.greythr.ctc</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0" default_order="employee_id, effective_date desc">
+                <field name="currency_id" column_invisible="1"/>
+                <field name="employee_number"/>
+                <field name="employee_id" string="Name"/>
+                <field name="joined_on"/>
+                <field name="leaving_date" optional="show"/>
+                <field name="employee_status" string="Employee Status" optional="show"/>
+                <field name="effective_date"/>
+                <field name="payout_month" optional="show"/>
+                <field name="full_basic" sum="Total"/>
+                <field name="full_hra" string="Full HRA" sum="Total"/>
+                <field name="full_conveyance" optional="show" sum="Total"/>
+                <field name="full_special_allowance" sum="Total"/>
+                <field name="full_medical_allowance" optional="show" sum="Total"/>
+                <field name="full_consultancy_fees" optional="show" sum="Total"/>
+                <field name="full_employer_esic" string="Full Employer ESIC" optional="show" sum="Total"/>
+                <field name="full_meal_allowance" sum="Total"/>
+                <field name="full_leave_travel_allowance" sum="Total"/>
+                <field name="full_children_education_allowance" sum="Total"/>
+                <field name="full_attire_allowance" optional="show" sum="Total"/>
+                <field name="full_book_and_periodicals" optional="show" sum="Total"/>
+                <field name="full_telephone_charges" optional="show" sum="Total"/>
+                <field name="full_gratuity" sum="Total"/>
+                <field name="full_non_taxable_allowance" optional="show" sum="Total"/>
+                <field name="annual_ctc" string="Annual CTC" sum="Total"/>
+                <field name="monthly_ctc" string="Monthly CTC" sum="Total"/>
+                <field name="annual_variable_pay" sum="Total"/>
+                <field name="monthly_gross" sum="Total"/>
+                <field name="epf_excess_contribution" string="EPF Excess Contribution" optional="show"/>
+                <field name="pf_base_limit" string="PF Base Limit" optional="show"/>
+                <field name="eligible_for_pf" string="Eligible for PF"/>
+                <field name="master_pf_basic" string="Master PF Basic" optional="show"/>
+                <field name="remarks" optional="show"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_ft_greythr_ctc_breakup_search" model="ir.ui.view">
+        <field name="name">ft.greythr.ctc.breakup.search</field>
+        <field name="model">ft.greythr.ctc</field>
+        <field name="priority">50</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="employee_id"/>
+                <field name="effective_date"/>
+                <filter name="effective_date" string="Effective Date" date="effective_date"/>
+                <separator/>
+                <filter name="current_employees" string="Current Employees" domain="[('employee_id.active', '=', True)]"/>
+                <group>
+                    <filter name="group_employee" string="Employee" context="{'group_by': 'employee_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_ft_greythr_ctc_breakup" model="ir.actions.act_window">
+        <field name="name">CTC Breakup</field>
+        <field name="res_model">ft.greythr.ctc</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_ft_greythr_ctc_breakup_list"/>
+        <field name="search_view_id" ref="view_ft_greythr_ctc_breakup_search"/>
+        <field name="context">{'search_default_current_employees': 1}</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">No salary records yet</p>
+            <p>Every dated CTC record of every employee, in the columns of greytHR's CTC Breakup Report.
+               Salaries are changed on the employee.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_ft_greythr_ctc_breakup" name="CTC Breakup" action="action_ft_greythr_ctc_breakup"
+              parent="hr_payroll.menu_hr_payroll_report" sequence="60"
+              groups="hr_payroll.group_hr_payroll_user"/>
+</odoo>
