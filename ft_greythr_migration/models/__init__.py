@@ -17,3 +17,4 @@ from . import ctc_breakup_export
 from . import yearly_salary_detail
 from . import salary_revision
 from . import employee_reference
+from . import salary_statement
