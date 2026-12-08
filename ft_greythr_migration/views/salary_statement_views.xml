@@ -11,13 +11,28 @@
                 <attribute name="string">Employee No</attribute>
                 <attribute name="options">{'payrun_optional': 'show'}</attribute>
             </field>
+            <!-- HR (08-Dec-2026): Basic Wage and Gross Wage duplicate the statement's own
+                 Basic and Gross, so they are hidden in a pay run (still in the column picker);
+                 every amount and day column has a total. -->
+            <field name="basic_wage" position="attributes">
+                <attribute name="options">{'currency_field': 'currency_id', 'payrun_optional': 'hide'}</attribute>
+            </field>
+            <field name="gross_wage" position="attributes">
+                <attribute name="options">{'currency_field': 'currency_id', 'payrun_optional': 'hide'}</attribute>
+            </field>
+            <field name="employer_cost" position="attributes">
+                <attribute name="sum">Total</attribute>
+            </field>
+            <field name="net_wage" position="attributes">
+                <attribute name="sum">Total</attribute>
+            </field>
             <field name="net_wage" position="before">
-                <field name="ft_st_join_date" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_join_date" optional="hide" options="{'payrun_optional': 'show', 'numeric': True}"/>
                 <field name="ft_st_left" optional="hide" options="{'payrun_optional': 'show'}"/>
                 <field name="ft_st_status" optional="hide" options="{'payrun_optional': 'show'}"/>
-                <field name="ft_st_days" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_days" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_lop" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
-                <field name="ft_st_effective_days" optional="hide" options="{'payrun_optional': 'show'}"/>
+                <field name="ft_st_effective_days" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_basic" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_hra" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_special" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
