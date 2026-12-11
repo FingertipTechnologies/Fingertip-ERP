@@ -1,3 +1,4 @@
+import base64
 import json
 from datetime import date, datetime, timedelta
 
@@ -75,6 +76,17 @@ class TestPmsApi(HttpCase):
         self.assertEqual((out['duration'], out['state']), (0.5, 'confirm'))
         self.assertEqual(self.call('leave_apply', **args)['erp_leave_id'], out['erp_leave_id'], 'retry')
         self.call('leave_apply', expect=422, **dict(args, ref='r2'))  # overlap
+        files = lambda *names: [{'name': n, 'data': base64.b64encode(b'%PDF-1.4 x').decode()} for n in names]
+        thursday = str(monday + timedelta(days=3))
+        doc = dict(args, ref='rdoc', date_from=thursday, date_to=thursday)
+        for bad in (files('a.html'), files('noext'), files(*['a.pdf'] * 6), [{'name': 'a.pdf', 'data': '***'}]):
+            self.call('leave_apply', expect=400 if bad[0]['data'] == '***' else 422, **dict(doc, documents=bad))
+        for _retry in range(2):
+            kept = self.call('leave_apply', **dict(doc, documents=files('a.pdf', 'b.JPG')))['erp_leave_id']
+        attached = self.env['hr.leave'].browse(kept).attachment_ids
+        self.assertEqual(sorted(attached.mapped(lambda a: (a.name, a.mimetype))), [('a.pdf', 'application/pdf'), ('b.JPG', 'image/jpeg')])
+        self.assertEqual(attached[0].raw, b'%PDF-1.4 x')
+        self.call('leave_cancel', employee_code='T1', ref='rdoc')
         self.call('leave_decide', expect=403, employee_code='T1', ref='r1', approver_code='T1', decision='approve')
         hr = dict(employee_code='T1', ref='r1', role='hr', approver_name='HR Person', decision='approve')
         leave = self.env['hr.leave'].browse(out['erp_leave_id'])

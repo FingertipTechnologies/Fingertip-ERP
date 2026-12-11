@@ -1,4 +1,15 @@
+import base64
+import binascii
+
 from odoo import fields, models
+
+# what may be attached to a leave request; the type is set by us, never by the caller
+DOCUMENT_TYPES = {
+    'pdf': 'application/pdf', 'png': 'image/png', 'jpg': 'image/jpeg', 'jpeg': 'image/jpeg', 'doc': 'application/msword',
+    'docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+}
+DOCUMENT_MAX = 5
+DOCUMENT_MAX_BYTES = 10 * 1024 * 1024  # all together
 
 
 class PmsError(Exception):
@@ -175,7 +186,26 @@ class PmsApi(models.AbstractModel):
                 'date_from': leave.request_date_from, 'date_to': leave.request_date_to,
                 'reason': leave.ft_pms_refuse_reason or ''}
 
+    def _documents(self, payload):
+        """The files sent with a request, checked: ir.attachment values."""
+        result, size = [], 0
+        for row in payload.get('documents') or []:
+            name = text(row, 'name')[-200:]
+            mimetype = DOCUMENT_TYPES.get(name.rpartition('.')[2].lower())
+            if not mimetype:
+                raise PmsError(f'{name}: attach PDF, JPG, PNG or Word files only.')
+            try:
+                content = base64.b64decode(text(row, 'data'), validate=True)
+            except binascii.Error:
+                raise PmsError(f'{name} could not be read.', 'invalid_payload', 400)
+            size += len(content)
+            result.append({'name': name, 'raw': content, 'mimetype': mimetype, 'res_model': 'hr.leave'})
+        if len(result) > DOCUMENT_MAX or size > DOCUMENT_MAX_BYTES:
+            raise PmsError('Attach at most 5 files, 10 MB in all.')
+        return result
+
     def _leave_create(self, employee, payload):
+        documents = self._documents(payload)
         leave_type = self._leave_types(employee).filtered(lambda t: t.id == int(payload['type_id']))
         if not leave_type:
             raise PmsError('This leave type is not available.')
@@ -203,6 +233,7 @@ class PmsApi(models.AbstractModel):
         leave = self.env['hr.leave'].with_company(employee.company_id).with_context(mail_create_nosubscribe=True).create(vals)
         if leave.number_of_days <= 0:
             raise PmsError('These dates are not working days.')
+        self.env['ir.attachment'].create([{**values, 'res_id': leave.id} for values in documents])
         return leave
 
     def _leave_apply(self, payload):
