@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_employee_form_pms" model="ir.ui.view">
+        <field name="name">hr.employee.form.pms</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="ft_pms_ready" invisible="1" groups="hr.group_hr_user"/>
+                <button name="action_ft_pms_ready" type="object" string="HR Setup Ready"
+                        invisible="ft_pms_ready" groups="hr.group_hr_user"/>
+                <button name="action_ft_pms_not_ready" type="object" string="Reopen HR Setup"
+                        invisible="not ft_pms_ready" groups="hr.group_hr_user"/>
+            </xpath>
+            <xpath expr="//field[@name='work_email']/.." position="after">
+                <h5 class="d-flex align-items-baseline mb-0" groups="hr.group_hr_user">
+                    <i class="fa fa-id-badge fa-fw me-1 text-primary" title="Employee Code"/>
+                    <field name="registration_number" string="Employee Code" placeholder="Employee Code" class="w-100 w-sm-75"/>
+                </h5>
+            </xpath>
+            <field name="job_title" position="after">
+                <field name="ft_joining_date" groups="hr.group_hr_user"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_leave_list_pms" model="ir.ui.view">
+        <field name="name">hr.leave.list.pms</field>
+        <field name="model">hr.leave</field>
+        <field name="inherit_id" ref="hr_holidays.hr_leave_view_tree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="before">
+                <field name="ft_pms_manager_id" optional="show"/>
+                <field name="ft_pms_ref" optional="hide"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_settings_pms" model="ir.ui.view">
+        <field name="name">res.config.settings.pms</field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form" position="inside">
+                <app string="PMS Integration" name="ft_pms_integration" groups="base.group_system">
+                    <block title="PMS connection">
+                        <setting string="API token" help="The same token must be entered in PMS. Empty = the API is closed.">
+                            <field name="ft_pms_token" password="True"/>
+                        </setting>
+                    </block>
+                </app>
+            </xpath>
+        </field>
+    </record>
+</odoo>

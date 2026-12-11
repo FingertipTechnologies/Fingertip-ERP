@@ -1,0 +1,267 @@
+from odoo import fields, models
+
+
+class PmsError(Exception):
+    def __init__(self, message, code='refused', status=422):
+        super().__init__(message)
+        self.code, self.status = code, status
+
+
+def text(payload, key, required=True):
+    value = str(payload.get(key) or '').strip()
+    if required and not value:
+        raise PmsError(f'{key} is required.', 'invalid_payload', 400)
+    return value
+
+
+def day(payload, key, required=True):
+    value = text(payload, key, required)
+    try:
+        return fields.Date.to_date(value) if value else False
+    except ValueError:
+        raise PmsError(f'{key} must be a date (YYYY-MM-DD).', 'invalid_payload', 400)
+
+
+class PmsApi(models.AbstractModel):
+    _name = 'ft.pms.api'
+    _description = 'PMS API'
+
+    def _handlers(self):
+        return {
+            'employee_upsert': self._employee_upsert,
+            'leave_info': self._leave_info,
+            'leave_apply': self._leave_apply,
+            'leave_amend': self._leave_amend,
+            'leave_cancel': self._leave_cancel,
+            'leave_decide': self._leave_decide,
+            'leave_status': self._leave_status,
+            'leave_history': self._leave_history,
+        }
+
+    def _company(self, payload):
+        name = text(payload, 'company')
+        company = self.env['res.company'].search([('name', '=ilike', name.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_'))])
+        if len(company) != 1:
+            raise PmsError(f'Company "{name}" is not in the ERP.', 'unknown_company')
+        return company
+
+    def _employee(self, payload, key='employee_code'):
+        """The employee, matched on company + employee code."""
+        company, code = self._company(payload), text(payload, key)
+        employee = self.env['hr.employee'].with_company(company).search([
+            ('company_id', '=', company.id), ('registration_number', '=', code)])
+        if len(employee) != 1:
+            raise PmsError(f'Employee {code} is not in the ERP.', 'unknown_employee')
+        return employee
+
+    # -- employees ---------------------------------------------------------
+    def _employee_upsert(self, payload):
+        company, code = self._company(payload), text(payload, 'employee_code')
+        Employee = self.env['hr.employee'].with_company(company).with_context(active_test=False)
+        employee = Employee.search([('company_id', '=', company.id), ('registration_number', '=', code)])
+        email = text(payload, 'work_email', False)
+        if not employee and email:
+            # An employee HR entered before PMS existed: link it, once.
+            same = Employee.search([('company_id', '=', company.id), ('work_email', '=ilike', email.replace('_', r'\_'))])
+            if len(same) > 1 or same.registration_number:
+                raise PmsError(f'{email} already belongs to another ERP employee '
+                               f'({", ".join(same.mapped("name"))}).', 'duplicate', 409)
+            employee = same
+        vals = {'name': text(payload, 'name'), 'registration_number': code}
+        if email:
+            vals['work_email'] = email
+        joining = day(payload, 'joining_date', False)
+        if joining:
+            vals['ft_joining_date'] = joining
+        department = text(payload, 'department', False)
+        if department:
+            Department = self.env['hr.department'].with_company(company)
+            found = Department.search([('name', '=ilike', department), ('company_id', 'in', [company.id, False])], limit=1)
+            vals['department_id'] = (found or Department.create({'name': department, 'company_id': company.id})).id
+        manager_missing = False
+        manager_code = text(payload, 'manager_code', False)
+        if manager_code:
+            manager = Employee.search([('company_id', '=', company.id), ('registration_number', '=', manager_code)])
+            if manager and manager != employee:
+                vals['parent_id'] = manager.id
+            manager_missing = not manager
+        if employee:
+            employee.write({k: v for k, v in vals.items()
+                            if (employee[k].id if employee._fields[k].relational else employee[k]) != v})
+        else:
+            employee = Employee.create({**vals, 'company_id': company.id})
+        return {'erp_employee_id': employee.id, 'manager_missing': manager_missing,
+                'hr_status': 'ready' if employee.ft_pms_ready else 'pending_hr'}
+
+    # -- time off ----------------------------------------------------------
+    def _leave_types(self, employee):
+        company = employee.company_id
+        return self.env['hr.leave.type'].with_company(company).search([
+            ('company_id', 'in', [False, company.id]), ('country_id', 'in', [False, company.country_id.id])])
+
+    def _leave_info(self, payload):
+        """Leave types with the employee's balances."""
+        employee = self._employee(payload)
+        types = self._leave_types(employee)
+        data = {row[3]: row[1] for row in types.get_allocation_data(employee)[employee]}
+        pending = dict(self.env['hr.leave']._read_group([
+            ('employee_id', '=', employee.id), ('state', 'in', ('confirm', 'validate1'))],
+            ['holiday_status_id'], ['number_of_days:sum']))
+        pending_hours = dict(self.env['hr.leave']._read_group([
+            ('employee_id', '=', employee.id), ('state', 'in', ('confirm', 'validate1'))],
+            ['holiday_status_id'], ['number_of_hours:sum']))
+        result = []
+        for leave_type in types:
+            info = data.get(leave_type.id)
+            if leave_type.requires_allocation and not info:
+                continue
+            hours = leave_type.request_unit == 'hour'
+            # Odoo's remaining leaves excludes requests only once approved.
+            result.append({
+                'id': leave_type.id, 'name': leave_type.name, 'unit': leave_type.request_unit,
+                'limited': bool(leave_type.requires_allocation),
+                'balance_unit': 'hours' if hours else 'days',
+                'total': info['max_leaves'] if leave_type.requires_allocation else 0,
+                'balance': info['remaining_leaves'] if leave_type.requires_allocation else 0,
+                'available': info['virtual_remaining_leaves'] if leave_type.requires_allocation else 0,
+                'pending_days': (pending_hours if hours else pending).get(leave_type, 0),
+            })
+        return {'types': result}
+
+    def _leave(self, payload):
+        employee = self._employee(payload)
+        leave = self.env['hr.leave'].search([('ft_pms_ref', '=', text(payload, 'ref')), ('employee_id', '=', employee.id)])
+        if not leave:
+            raise PmsError('This leave request is not in the ERP.', 'unknown_leave', 404)
+        return leave.with_company(employee.company_id)
+
+    def _leave_values(self, leave):
+        hours = leave.holiday_status_id.request_unit == 'hour'
+        return {'ref': leave.ft_pms_ref, 'erp_leave_id': leave.id,
+                'state': 'validate1' if leave.state == 'confirm' and leave.ft_pms_manager_id else leave.state,
+                'duration': leave.number_of_hours if hours else leave.number_of_days,
+                'duration_unit': 'hours' if hours else 'days',
+                'date_from': leave.request_date_from, 'date_to': leave.request_date_to,
+                'reason': leave.ft_pms_refuse_reason or ''}
+
+    def _leave_create(self, employee, payload):
+        leave_type = self._leave_types(employee).filtered(lambda t: t.id == int(payload['type_id']))
+        if not leave_type:
+            raise PmsError('This leave type is not available.')
+        start, end = day(payload, 'date_from'), day(payload, 'date_to')
+        if end < start:
+            raise PmsError('The end date is before the start date.')
+        vals = {'employee_id': employee.id, 'holiday_status_id': leave_type.id,
+                'request_date_from': start, 'request_date_to': end,
+                'ft_pms_ref': text(payload, 'ref'), 'private_name': text(payload, 'reason', False)}
+        if leave_type.request_unit == 'half_day':
+            first, last = payload.get('from_period') or 'am', payload.get('to_period') or 'pm'
+            if first not in ('am', 'pm') or last not in ('am', 'pm') or (start == end and (first, last) == ('pm', 'am')):
+                raise PmsError('The half-day selection is not valid.')
+            vals.update(request_date_from_period=first, request_date_to_period=last)
+        elif (payload.get('from_period') or 'am', payload.get('to_period') or 'pm') != ('am', 'pm'):
+            # never turn a half day into a full day silently
+            raise PmsError(f'{leave_type.name} cannot be taken as a half day.')
+        if leave_type.request_unit == 'hour':
+            if start != end:
+                raise PmsError('Hourly leave must start and end on the same day.')
+            hour_from, hour_to = float(payload['hour_from']), float(payload['hour_to'])
+            if not 0 <= hour_from < hour_to <= 24:
+                raise PmsError('The hours are not valid.')
+            vals.update(request_hour_from=hour_from, request_hour_to=hour_to)
+        leave = self.env['hr.leave'].with_company(employee.company_id).with_context(mail_create_nosubscribe=True).create(vals)
+        if leave.number_of_days <= 0:
+            raise PmsError('These dates are not working days.')
+        return leave
+
+    def _leave_apply(self, payload):
+        employee = self._employee(payload)
+        leave = self.env['hr.leave'].search([('ft_pms_ref', '=', text(payload, 'ref'))])
+        if leave and leave.employee_id != employee:
+            raise PmsError('This reference belongs to another employee.', 'duplicate', 409)
+        return self._leave_values(leave or self._leave_create(employee, payload))
+
+    def _leave_check_changeable(self, leave):
+        if leave.state in ('cancel', 'refuse'):
+            raise PmsError('This request is already closed.')
+        if leave.state == 'validate' and leave.request_date_from <= fields.Date.context_today(leave):
+            raise PmsError('This approved leave has started. Ask HR to change it in the ERP.')
+
+    def _leave_cancel(self, payload):
+        leave = self._leave(payload)
+        if leave.state != 'cancel':
+            self._leave_check_changeable(leave)
+            leave._force_cancel(text(payload, 'reason', False) or 'Cancelled in PMS.', 'mail.mt_note', notify_responsibles=False)
+        return self._leave_values(leave)
+
+    def _leave_amend(self, payload):
+        """Cancel and re-apply under the same reference; needs approval again."""
+        leave = self._leave(payload)
+        self._leave_check_changeable(leave)
+        leave._force_cancel('Changed in PMS.', 'mail.mt_note', notify_responsibles=False)
+        leave.ft_pms_ref = f'{leave.ft_pms_ref}#old{leave.id}'
+        self.env.flush_all()
+        return self._leave_values(self._leave_create(leave.employee_id, payload))
+
+    def _leave_decide(self, payload):
+        """Two approvals: the manager, then HR. Either may refuse."""
+        leave = self._leave(payload)
+        employee = leave.employee_id
+        decision, role = text(payload, 'decision'), text(payload, 'role', False) or 'manager'
+        if decision not in ('approve', 'refuse') or role not in ('manager', 'hr'):
+            raise PmsError('Unknown decision.', 'invalid_payload', 400)
+        if role == 'hr':
+            # PMS vouches for its HR users, who may have no employee code
+            approver = self._employee(payload, 'approver_code') if payload.get('approver_code') else self.env['hr.employee']
+            name = approver.name or text(payload, 'approver_name')
+        else:
+            approver = self._employee(payload, 'approver_code')
+            name = approver.name
+            allowed = employee.parent_id | employee.leave_manager_id.employee_ids.filtered(lambda e: e.company_id == employee.company_id)
+            if approver not in allowed:
+                raise PmsError("Only the employee's manager or HR can decide.", 'forbidden', 403)
+        if approver == employee:
+            raise PmsError('Nobody decides on their own leave.', 'forbidden', 403)
+        manager_done = leave.ft_pms_manager_id or leave.state in ('validate1', 'validate')
+        if (decision, leave.state) in (('approve', 'validate'), ('refuse', 'refuse')) or (
+                decision == 'approve' and role == 'manager' and manager_done):
+            return self._leave_values(leave)  # a retry
+        if leave.state not in ('confirm', 'validate1'):
+            raise PmsError('This request is no longer waiting for approval.')
+        if decision == 'refuse':
+            leave.ft_pms_refuse_reason = text(payload, 'reason')
+            leave.action_refuse()
+        elif role == 'manager':
+            leave.ft_pms_manager_id = approver
+        else:
+            if not manager_done and employee.parent_id:
+                raise PmsError(f'{employee.parent_id.name} (manager) must approve first.')
+            # one or two ERP steps, whatever the leave type's own setting
+            if leave.state == 'confirm':
+                leave.action_approve(check_state=False)
+            if leave.state == 'validate1':
+                leave._action_validate(False)
+            leave.write({'first_approver_id': (leave.ft_pms_manager_id or approver).id, 'second_approver_id': approver.id})
+        leave.message_post(body=f'{"Approved" if decision == "approve" else "Refused"} in PMS by {name} '
+                                f'({"HR" if role == "hr" else "manager"}).', subtype_xmlid='mail.mt_note')
+        return self._leave_values(leave)
+
+    def _leave_history(self, payload):
+        """All the employee's leave, whoever entered it and wherever."""
+        employee = self._employee(payload)
+        leaves = self.env['hr.leave'].with_company(employee.company_id).search([
+            ('employee_id', '=', employee.id), '|', ('ft_pms_ref', '=', False), ('ft_pms_ref', 'not like', '#old')])
+        for leave in leaves.filtered(lambda l: not l.ft_pms_ref):
+            leave.ft_pms_ref = f'ERP-{leave.id}'
+        return {'leaves': [{
+            **self._leave_values(leave), 'type_id': leave.holiday_status_id.id, 'type_name': leave.holiday_status_id.name,
+            'type_unit': leave.holiday_status_id.request_unit,
+            'from_period': leave.request_date_from_period or 'am' if leave.request_unit_half else 'am',
+            'to_period': leave.request_date_to_period or 'pm' if leave.request_unit_half else 'pm',
+            'hour_from': leave.request_hour_from or 0, 'hour_to': leave.request_hour_to or 0,
+            'note': leave.private_name or '',
+        } for leave in leaves]}
+
+    def _leave_status(self, payload):
+        refs = payload['refs'][:500]
+        return {'leaves': [self._leave_values(leave) for leave in self.env['hr.leave'].search([('ft_pms_ref', 'in', refs)])]}
