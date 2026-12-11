@@ -1,0 +1,6 @@
+<odoo>
+    <record id="group_pms_api" model="res.groups">
+        <field name="name">PMS API</field>
+        <field name="api_key_duration">365</field>
+    </record>
+</odoo>

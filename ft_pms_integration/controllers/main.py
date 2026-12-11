@@ -1,5 +1,4 @@
 """PMS -> ERP API. One authenticated route; the business rules are in ft.pms.api."""
-import hmac
 import json
 import logging
 
@@ -18,13 +17,10 @@ class PmsApi(http.Controller):
         return request.make_response(json.dumps(data, default=str), status=status, headers=[
             ('Content-Type', 'application/json; charset=utf-8'), ('Cache-Control', 'no-store')])
 
-    @http.route('/api/v1/pms/<string:action>', type='http', auth='public', methods=['POST'],
+    @http.route('/api/v1/pms/<string:action>', type='http', auth='bearer', methods=['POST'],
                 csrf=False, save_session=False)
     def call(self, action, **kw):
-        expected = request.env['ir.config_parameter'].sudo().get_param('ft_pms_integration.token') or ''
-        auth = request.httprequest.headers.get('Authorization', '')
-        supplied = auth[7:].strip() if auth.lower().startswith('bearer ') else ''
-        if not expected or not supplied or not hmac.compare_digest(expected.encode(), supplied.encode()):
+        if not request.env.user.has_group('ft_pms_integration.group_pms_api'):
             return self._json({'error': 'unauthorized', 'message': 'Invalid API credentials.'}, 401)
         api = request.env(user=SUPERUSER_ID, su=True)['ft.pms.api']
         handler = api._handlers().get(action)

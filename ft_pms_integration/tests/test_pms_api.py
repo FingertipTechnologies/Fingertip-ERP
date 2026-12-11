@@ -1,10 +1,8 @@
 import json
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from odoo.exceptions import UserError
-from odoo.tests import HttpCase, tagged
-
-TOKEN = 'test-token'
+from odoo.tests import HttpCase, new_test_user, tagged
 
 
 @tagged('post_install', '-at_install')
@@ -12,14 +10,18 @@ class TestPmsApi(HttpCase):
 
     def setUp(self):
         super().setUp()
-        self.env['ir.config_parameter'].sudo().set_param('ft_pms_integration.token', TOKEN)
+        self.token = self.api_key('pms_api', 'base.group_user,ft_pms_integration.group_pms_api')
         self.company = self.env.company
         self.env['hr.employee'].search([('registration_number', 'in', ('T1', 'M1'))]).registration_number = False
 
-    def call(self, action, expect=200, token=TOKEN, **payload):
+    def api_key(self, login, groups):
+        user = new_test_user(self.env, login, groups=groups)
+        return self.env['res.users.apikeys'].with_user(user)._generate(None, 'PMS', datetime.now() + timedelta(days=30))
+
+    def call(self, action, expect=200, token=None, **payload):
         payload.setdefault('company', self.company.name)
         res = self.url_open('/api/v1/pms/' + action, data=json.dumps(payload),
-                            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token})
+                            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (self.token if token is None else token)})
         self.assertEqual(res.status_code, expect, res.text[:400])
         self.env.invalidate_all()
         return res.json() if 'json' in res.headers['Content-Type'] else res.content
@@ -32,8 +34,12 @@ class TestPmsApi(HttpCase):
 
     def test_auth(self):
         self.call('leave_info', expect=401, token='bad', employee_code='T1')
-        self.env['ir.config_parameter'].sudo().set_param('ft_pms_integration.token', False)
         self.call('leave_info', expect=401, token='', employee_code='T1')
+        other = self.api_key('no_pms_api', 'base.group_user')
+        self.call('leave_info', expect=401, token=other, employee_code='T1')
+        self.call('leave_info', expect=422, employee_code='T1')  # accepted; no such employee
+        self.env['res.users.apikeys'].search([('user_id.login', '=', 'pms_api')]).sudo().unlink()
+        self.call('leave_info', expect=401, employee_code='T1')
 
     def test_employee(self):
         employee = self.onboard()

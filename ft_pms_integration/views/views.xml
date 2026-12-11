@@ -45,21 +45,4 @@
             </field>
         </field>
     </record>
-
-    <record id="view_settings_pms" model="ir.ui.view">
-        <field name="name">res.config.settings.pms</field>
-        <field name="model">res.config.settings</field>
-        <field name="inherit_id" ref="base.res_config_settings_view_form"/>
-        <field name="arch" type="xml">
-            <xpath expr="//form" position="inside">
-                <app string="PMS Integration" name="ft_pms_integration" groups="base.group_system">
-                    <block title="PMS connection">
-                        <setting string="API token" help="The same token must be entered in PMS. Empty = the API is closed.">
-                            <field name="ft_pms_token" password="True"/>
-                        </setting>
-                    </block>
-                </app>
-            </xpath>
-        </field>
-    </record>
 </odoo>
