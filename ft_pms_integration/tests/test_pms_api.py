@@ -47,6 +47,13 @@ class TestPmsApi(HttpCase):
         self.assertEqual(self.call('employee_upsert', employee_code='T1', name='Emp')['hr_status'], 'ready')
         self.call('employee_upsert', expect=409, employee_code='T2', name='X', work_email='emp.t1@example.com')
 
+    def test_lookup(self):
+        employee = self.onboard()
+        rows = [{'key': 1, 'email': 'EMP.T1@example.com '}, {'key': 2, 'code': 'T1'}, {'key': 3, 'name': ' emp', 'email': 'x@y.z'}, {'key': 4}]
+        out = self.call('employee_lookup', employees=rows)['employees']
+        self.assertEqual([(r['employee_code'], r['suggestion']) for r in out], [('T1', ''), ('T1', ''), ('', 'T1'), ('', '')])
+        self.assertEqual(out[0]['erp_employee_id'], employee.id)
+
     def test_leave(self):
         employee = self.onboard()
         half = self.env['hr.leave.type'].create({'name': 'Half', 'request_unit': 'half_day', 'requires_allocation': False,

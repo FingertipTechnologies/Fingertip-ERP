@@ -29,6 +29,7 @@ class PmsApi(models.AbstractModel):
     def _handlers(self):
         return {
             'employee_upsert': self._employee_upsert,
+            'employee_lookup': self._employee_lookup,
             'leave_info': self._leave_info,
             'leave_apply': self._leave_apply,
             'leave_amend': self._leave_amend,
@@ -92,6 +93,29 @@ class PmsApi(models.AbstractModel):
             employee = Employee.create({**vals, 'company_id': company.id})
         return {'erp_employee_id': employee.id, 'manager_missing': manager_missing,
                 'hr_status': 'ready' if employee.ft_pms_ready else 'pending_hr'}
+
+    def _employee_lookup(self, payload):
+        """Existing employees' codes, by code or work email. Changes nothing.
+        A matching name alone is only suggested: it may be somebody else."""
+        company = self._company(payload)
+        employees = self.env['hr.employee'].search([('company_id', '=', company.id), ('registration_number', '!=', False)])
+
+        def norm(value):
+            return ' '.join(str(value or '').split()).casefold()
+        by_code = employees.grouped('registration_number')
+        by_email, by_name = employees.grouped(lambda e: norm(e.work_email)), employees.grouped(lambda e: norm(e.name))
+        result = []
+        for row in payload['employees'][:1000]:
+            code, email, name = str(row.get('code') or '').strip(), norm(row.get('email')), norm(row.get('name'))
+            found = by_code.get(code) if code else by_email.get(email) if email else None
+            values = {'key': row['key'], 'employee_code': '', 'suggestion': ''}
+            if found and len(found) == 1:
+                values.update(employee_code=found.registration_number, erp_employee_id=found.id,
+                              hr_status='ready' if found.ft_pms_ready else 'pending_hr')
+            elif not code and name and len(by_name.get(name) or ()) == 1:
+                values['suggestion'] = by_name[name].registration_number
+            result.append(values)
+        return {'employees': result}
 
     # -- time off ----------------------------------------------------------
     def _leave_types(self, employee):
