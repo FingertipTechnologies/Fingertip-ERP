@@ -17,9 +17,25 @@
                     <i class="fa fa-id-badge fa-fw me-1 text-primary" title="Employee Code"/>
                     <field name="registration_number" string="Employee Code" placeholder="Employee Code" class="w-100 w-sm-75"/>
                 </h5>
+                <h5 class="d-flex align-items-baseline mb-0" groups="hr.group_hr_user" invisible="not ft_pms_employee_id">
+                    <i class="fa fa-link fa-fw me-1 text-primary" title="CRM Record ID"/>
+                    <span class="me-1">CRM Record ID:</span>
+                    <field name="ft_pms_employee_id" options="{'enable_formatting': False}"/>
+                </h5>
             </xpath>
             <field name="job_title" position="after">
                 <field name="ft_joining_date" groups="hr.group_hr_user"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_employee_list_pms" model="ir.ui.view">
+        <field name="name">hr.employee.list.pms</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_tree"/>
+        <field name="arch" type="xml">
+            <field name="work_email" position="after">
+                <field name="ft_pms_employee_id" optional="show" groups="hr.group_hr_user" options="{'enable_formatting': False}"/>
             </field>
         </field>
     </record>

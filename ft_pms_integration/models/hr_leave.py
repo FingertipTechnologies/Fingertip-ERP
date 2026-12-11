@@ -9,6 +9,6 @@ class HrLeave(models.Model):
 
     ft_pms_manager_id = fields.Many2one(
         'hr.employee', string='Manager Approval (PMS)', copy=False, readonly=True,
-        help='The manager approved in PMS; HR still has to approve.')
+        help='The manager who approved in PMS.')
 
     _ft_pms_ref_unique = models.Constraint('UNIQUE(ft_pms_ref)', 'This PMS leave request is already in the ERP.')

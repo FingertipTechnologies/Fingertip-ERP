@@ -59,11 +59,15 @@ class TestPmsApi(HttpCase):
         out = self.call('employee_lookup', employees=rows)['employees']
         self.assertEqual([(r['employee_code'], r['suggestion']) for r in out], [('T1', ''), ('T1', ''), ('', 'T1'), ('', '')])
         self.assertEqual(out[0]['erp_employee_id'], employee.id)
+        self.call('employee_lookup', employees=[{'key': 1, 'code': 'T1', 'pms_employee_id': 4321}])
+        self.assertEqual(employee.ft_pms_employee_id, 4321)
+        self.call('employee_upsert', employee_code='T1', name='Emp', pms_employee_id=4322)
+        self.assertEqual(employee.ft_pms_employee_id, 4322)
 
     def test_leave(self):
         employee = self.onboard()
         half = self.env['hr.leave.type'].create({'name': 'Half', 'request_unit': 'half_day', 'requires_allocation': False,
-                                                 'leave_validation_type': 'manager', 'company_id': self.company.id})
+                                                 'leave_validation_type': 'manager', 'company_id': self.company.id, 'ft_portal_visible': True})
         monday = date.today() + timedelta(days=14 - date.today().weekday())
         args = dict(employee_code='T1', ref='r1', type_id=half.id, date_from=str(monday), date_to=str(monday),
                     from_period='am', to_period='am')
@@ -73,20 +77,35 @@ class TestPmsApi(HttpCase):
         self.call('leave_apply', expect=422, **dict(args, ref='r2'))  # overlap
         self.call('leave_decide', expect=403, employee_code='T1', ref='r1', approver_code='T1', decision='approve')
         hr = dict(employee_code='T1', ref='r1', role='hr', approver_name='HR Person', decision='approve')
-        self.call('leave_decide', expect=422, **hr)  # the manager first
-        for _retry in range(2):
+        leave = self.env['hr.leave'].browse(out['erp_leave_id'])
+        self.assertEqual((leave.request_date_from_period, leave.request_date_to_period), ('am', 'am'), 'forenoon')
+        for _retry in range(2):  # the manager alone is enough
             ok = self.call('leave_decide', employee_code='T1', ref='r1', approver_code='M1', decision='approve')
-            self.assertEqual(ok['state'], 'validate1')
+            self.assertEqual(ok['state'], 'validate')
         self.assertEqual(self.call('leave_decide', **hr)['state'], 'validate')
+        self.assertEqual(leave.first_approver_id.registration_number, 'M1')
+        friday = monday + timedelta(days=4)
+        pm = dict(args, ref='rhr', date_from=str(friday), date_to=str(friday), from_period='pm', to_period='pm')
+        pm_leave = self.env['hr.leave'].browse(self.call('leave_apply', **pm)['erp_leave_id'])
+        self.assertEqual((pm_leave.request_date_from_period, pm_leave.request_date_to_period), ('pm', 'pm'), 'afternoon')
+        self.assertEqual(self.call('leave_decide', **dict(hr, ref='rhr'))['state'], 'validate', 'HR alone is enough')
+        self.call('leave_cancel', employee_code='T1', ref='rhr')
         amended = self.call('leave_amend', **dict(args, to_period='pm'))
         self.assertEqual((amended['duration'], amended['state']), (1, 'confirm'))
         self.assertEqual(self.call('leave_cancel', employee_code='T1', ref='r1')['state'], 'cancel')
-        full = self.env['hr.leave.type'].create({'name': 'Full', 'request_unit': 'day', 'requires_allocation': True,
+        full = self.env['hr.leave.type'].create({'name': 'Full', 'request_unit': 'day', 'requires_allocation': True, 'ft_portal_visible': True,
                                                  'company_id': self.company.id})
         self.call('leave_apply', expect=422, **dict(args, ref='r3', type_id=full.id))  # half day refused
         self.call('leave_apply', expect=422, **dict(args, ref='r4', type_id=full.id, to_period='pm'))  # no balance
+        offered = lambda: [t['id'] for t in self.call('leave_info', employee_code='T1')['types']]
+        self.assertNotIn(full.id, offered(), 'not granted to this employee')
+        hidden = self.env['hr.leave.type'].create({'name': 'Hidden', 'request_unit': 'day', 'requires_allocation': False,
+                                                   'company_id': self.company.id})
+        self.assertNotIn(hidden.id, offered())
+        self.call('leave_apply', expect=422, **dict(args, ref='r6', type_id=hidden.id, to_period='pm'))
         self.env['hr.leave.allocation'].create({'name': 'a', 'employee_id': employee.id, 'holiday_status_id': full.id,
                                                 'number_of_days': 5, 'date_from': date(2026, 1, 1)}).action_approve()
+        self.assertIn(full.id, offered())
         out = self.call('leave_apply', **dict(args, ref='r5', type_id=full.id, to_period='pm'))
         info = {t['id']: t for t in self.call('leave_info', employee_code='T1')['types']}[full.id]
         self.assertEqual((info['total'], info['balance'], info['available'], info['pending_days']), (5, 5, 4, 1))
@@ -99,5 +118,5 @@ class TestPmsApi(HttpCase):
         history = {v['type_name']: v for v in self.call('leave_history', employee_code='T1')['leaves'] if v['state'] != 'cancel'}
         self.assertEqual(set(history), {'Full', 'Both'})
         ref = history['Both']['ref']
-        self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
-        self.assertEqual(self.call('leave_decide', **dict(hr, ref=ref))['state'], 'validate')
+        ok = self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
+        self.assertEqual(ok['state'], 'validate', 'also a type with two ERP approvals')

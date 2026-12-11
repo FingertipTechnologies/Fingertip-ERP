@@ -71,6 +71,8 @@ class PmsApi(models.AbstractModel):
         vals = {'name': text(payload, 'name'), 'registration_number': code}
         if email:
             vals['work_email'] = email
+        if payload.get('pms_employee_id'):
+            vals['ft_pms_employee_id'] = int(payload['pms_employee_id'])
         joining = day(payload, 'joining_date', False)
         if joining:
             vals['ft_joining_date'] = joining
@@ -95,8 +97,8 @@ class PmsApi(models.AbstractModel):
                 'hr_status': 'ready' if employee.ft_pms_ready else 'pending_hr'}
 
     def _employee_lookup(self, payload):
-        """Existing employees' codes, by code or work email. Changes nothing.
-        A matching name alone is only suggested: it may be somebody else."""
+        """Existing employees' codes, by code or work email. Only their PMS
+        record ID is noted here. A matching name alone is only suggested: it may be somebody else."""
         company = self._company(payload)
         employees = self.env['hr.employee'].search([('company_id', '=', company.id), ('registration_number', '!=', False)])
 
@@ -112,6 +114,8 @@ class PmsApi(models.AbstractModel):
             if found and len(found) == 1:
                 values.update(employee_code=found.registration_number, erp_employee_id=found.id,
                               hr_status='ready' if found.ft_pms_ready else 'pending_hr')
+                if row.get('pms_employee_id') and found.ft_pms_employee_id != int(row['pms_employee_id']):
+                    found.ft_pms_employee_id = int(row['pms_employee_id'])
             elif not code and name and len(by_name.get(name) or ()) == 1:
                 values['suggestion'] = by_name[name].registration_number
             result.append(values)
@@ -119,9 +123,12 @@ class PmsApi(models.AbstractModel):
 
     # -- time off ----------------------------------------------------------
     def _leave_types(self, employee):
-        company = employee.company_id
-        return self.env['hr.leave.type'].with_company(company).search([
-            ('company_id', 'in', [False, company.id]), ('country_id', 'in', [False, company.country_id.id])])
+        """What the employee may apply for: the employee portal's own rule.
+        Types ticked Show on Employee Portal; one that needs an allocation
+        (casual, sick, maternity, paternity...) only for those who have it."""
+        service = self.env['ft.portal.time.off'].with_company(employee.company_id)
+        return self.env['hr.leave.type'].with_company(employee.company_id).browse(
+            [values['id'] for values in service._leave_types(employee)])
 
     def _leave_info(self, payload):
         """Leave types with the employee's balances."""
@@ -228,7 +235,7 @@ class PmsApi(models.AbstractModel):
         return self._leave_values(self._leave_create(leave.employee_id, payload))
 
     def _leave_decide(self, payload):
-        """Two approvals: the manager, then HR. Either may refuse."""
+        """One approval, or refusal, decides: the manager's or HR's."""
         leave = self._leave(payload)
         employee = leave.employee_id
         decision, role = text(payload, 'decision'), text(payload, 'role', False) or 'manager'
@@ -246,26 +253,22 @@ class PmsApi(models.AbstractModel):
                 raise PmsError("Only the employee's manager or HR can decide.", 'forbidden', 403)
         if approver == employee:
             raise PmsError('Nobody decides on their own leave.', 'forbidden', 403)
-        manager_done = leave.ft_pms_manager_id or leave.state in ('validate1', 'validate')
-        if (decision, leave.state) in (('approve', 'validate'), ('refuse', 'refuse')) or (
-                decision == 'approve' and role == 'manager' and manager_done):
+        if (decision, leave.state) in (('approve', 'validate'), ('refuse', 'refuse')):
             return self._leave_values(leave)  # a retry
         if leave.state not in ('confirm', 'validate1'):
             raise PmsError('This request is no longer waiting for approval.')
         if decision == 'refuse':
             leave.ft_pms_refuse_reason = text(payload, 'reason')
             leave.action_refuse()
-        elif role == 'manager':
-            leave.ft_pms_manager_id = approver
         else:
-            if not manager_done and employee.parent_id:
-                raise PmsError(f'{employee.parent_id.name} (manager) must approve first.')
+            if role == 'manager':
+                leave.ft_pms_manager_id = approver
             # one or two ERP steps, whatever the leave type's own setting
             if leave.state == 'confirm':
                 leave.action_approve(check_state=False)
             if leave.state == 'validate1':
                 leave._action_validate(False)
-            leave.write({'first_approver_id': (leave.ft_pms_manager_id or approver).id, 'second_approver_id': approver.id})
+            leave.write({'first_approver_id': (leave.ft_pms_manager_id or approver).id, 'second_approver_id': approver.id or leave.ft_pms_manager_id.id})
         leave.message_post(body=f'{"Approved" if decision == "approve" else "Refused"} in PMS by {name} '
                                 f'({"HR" if role == "hr" else "manager"}).', subtype_xmlid='mail.mt_note')
         return self._leave_values(leave)

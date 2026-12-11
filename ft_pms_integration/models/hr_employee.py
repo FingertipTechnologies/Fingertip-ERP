@@ -6,6 +6,8 @@ class HrEmployee(models.Model):
     _inherit = 'hr.employee'
 
     ft_joining_date = fields.Date(string='Joining Date (PMS)', readonly=True, groups='hr.group_hr_user')
+    ft_pms_employee_id = fields.Integer(string='CRM Record ID', copy=False, readonly=True, groups='hr.group_hr_user',
+                                        help='The ID of this employee in the CRM/PMS.')
     ft_pms_ready = fields.Boolean(string='HR Setup Ready', copy=False, readonly=True, tracking=True, groups='hr.group_hr_user')
 
     def action_ft_pms_ready(self):
