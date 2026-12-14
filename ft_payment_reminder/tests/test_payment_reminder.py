@@ -76,6 +76,7 @@ class TestPaymentReminder(TransactionCase):
         self.assertIn(move.name, mail.body_html)
         self.assertIn('is overdue', mail.body_html)
         self.assertEqual(mail.recipient_ids, partner)
+        self.assertEqual(mail.email_from, 'support@fingertipplus.com', 'the address Outlook lets Odoo send from')
         self.assertTrue(mail.attachment_ids, 'Custom Invoice PDF attached')
         self.assertEqual(move.ft_reminder_last_date, today)
         # second run the same day: nothing more
