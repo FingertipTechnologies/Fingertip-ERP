@@ -5,7 +5,7 @@
         <field name="name">Payment Reminder: Invoice Overdue</field>
         <field name="model_id" ref="account.model_account_move"/>
         <field name="subject">Reminder Outstanding Invoice {{ object.name }}</field>
-        <field name="email_from">{{ object.company_id.email_formatted }}</field>
+        <field name="email_from">support@fingertipplus.com</field>
         <field name="partner_to">{{ object._ft_reminder_partner().id }}</field>
         <field name="lang">{{ object._ft_reminder_partner().lang }}</field>
         <field name="report_template_ids" eval="[(6, 0, [ref('custom_invoice.custom_invoice_report')])]"/>
@@ -23,7 +23,7 @@
         <field name="name">Payment Reminder: Invoice Due Soon</field>
         <field name="model_id" ref="account.model_account_move"/>
         <field name="subject">Reminder Invoice {{ object.name }} Due on {{ object._ft_reminder_due_text() }}</field>
-        <field name="email_from">{{ object.company_id.email_formatted }}</field>
+        <field name="email_from">support@fingertipplus.com</field>
         <field name="partner_to">{{ object._ft_reminder_partner().id }}</field>
         <field name="lang">{{ object._ft_reminder_partner().lang }}</field>
         <field name="report_template_ids" eval="[(6, 0, [ref('custom_invoice.custom_invoice_report')])]"/>
@@ -41,7 +41,7 @@
         <field name="name">Payment Reminder: Proforma Overdue</field>
         <field name="model_id" ref="sale.model_sale_order"/>
         <field name="subject">Reminder Outstanding Proforma {{ object.name }}</field>
-        <field name="email_from">{{ object.company_id.email_formatted }}</field>
+        <field name="email_from">support@fingertipplus.com</field>
         <field name="partner_to">{{ object._ft_reminder_partner().id }}</field>
         <field name="lang">{{ object._ft_reminder_partner().lang }}</field>
         <field name="report_template_ids" eval="[(6, 0, [ref('sale.action_report_pro_forma_invoice')])]"/>
@@ -59,7 +59,7 @@
         <field name="name">Payment Reminder: Proforma Due Soon</field>
         <field name="model_id" ref="sale.model_sale_order"/>
         <field name="subject">Reminder Proforma {{ object.name }} Due on {{ object._ft_reminder_due_text() }}</field>
-        <field name="email_from">{{ object.company_id.email_formatted }}</field>
+        <field name="email_from">support@fingertipplus.com</field>
         <field name="partner_to">{{ object._ft_reminder_partner().id }}</field>
         <field name="lang">{{ object._ft_reminder_partner().lang }}</field>
         <field name="report_template_ids" eval="[(6, 0, [ref('sale.action_report_pro_forma_invoice')])]"/>

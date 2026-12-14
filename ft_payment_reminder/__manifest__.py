@@ -1,6 +1,6 @@
 {
     'name': 'Payment Reminders',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Accounting',
     'summary': 'Daily email reminders for unpaid invoices and pro formas',
     'description': """
