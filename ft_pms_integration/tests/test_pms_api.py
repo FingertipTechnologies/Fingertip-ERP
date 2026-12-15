@@ -1,6 +1,7 @@
 import base64
 import json
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -132,3 +133,74 @@ class TestPmsApi(HttpCase):
         ref = history['Both']['ref']
         ok = self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
         self.assertEqual(ok['state'], 'validate', 'also a type with two ERP approvals')
+
+    def test_milestone(self):
+        partner = self.env['res.partner'].create({'name': 'PMS Cust', 'is_company': True, 'website': 'https://pmscust.example.com'})
+        partner.customer_code = partner.customer_code or 'PMSTEST1'
+        partner.property_account_receivable_id = self.env['account.account'].search([
+            ('account_type', '=', 'asset_receivable'), ('company_ids', 'in', self.company.id)], limit=1)
+        args = dict(pms_id='77', customer_code=partner.customer_code, name='UAT', project='P', amount=1000, currency='INR',
+                    billing_date='2026-12-01', evidence='mail', approved_by='PM', delivery_status='completed')
+        self.call('milestone_upsert', **args)
+        out = self.call('milestone_upsert', **dict(args, amount=2000))
+        milestone = self.env['ft.pms.milestone'].search([('pms_id', '=', '77')])
+        self.assertEqual(len(milestone), 1)
+        move = milestone.invoice_id
+        self.assertEqual((out['invoice_status'], move.amount_untaxed), ('draft', 2000))
+        self.assertEqual(self.env['account.move'].search_count([('partner_id', '=', partner.id)]), 1)
+        move.invoice_line_ids.write({'tax_ids': False, 'account_id': self.env['account.account'].search([
+            ('account_type', '=', 'income'), ('company_ids', 'in', self.company.id)], limit=1).id})
+        move.action_post()
+        self.call('milestone_upsert', **dict(args, amount=9000))
+        self.assertEqual(move.amount_untaxed, 2000, 'posted invoice is Finance territory')
+        self.env['account.payment.register'].with_context(active_model='account.move', active_ids=move.ids).create(
+            {'amount': 500})._create_payments()
+        out = self.call('milestone_status', pms_ids=['77'])['milestones'][0]
+        self.assertEqual((out['payment_status'], out['invoiced'], out['paid'], out['outstanding']), ('partial', 2000, 500, 1500))
+        refund = move._reverse_moves([{'invoice_date': date(2026, 12, 2)}])
+        refund.action_post()
+        (move.line_ids | refund.line_ids).filtered(
+            lambda l: l.account_id.account_type == 'asset_receivable' and not l.reconciled).reconcile()
+        out = self.call('milestone_status', pms_ids=['77'])['milestones'][0]
+        self.assertEqual((out['paid'], out['outstanding'], out['credited'], out['credit_notes']), (500, 0, 2000, refund.name))
+
+    def test_payslip(self):
+        employee = self.onboard()
+        manager = employee.parent_id
+        slip = self.env['hr.payslip'].create({'name': 'Dec', 'employee_id': employee.id,
+                                              'date_from': date(2026, 11, 1), 'date_to': date(2026, 11, 30)})
+        with self.assertRaises(UserError):
+            slip.action_ft_release()
+        slip.state = 'validated'
+        self.assertFalse(self.call('payslip_list', employee_code='T1')['payslips'])
+        slip.action_ft_release()
+        self.assertEqual(len(self.call('payslip_list', employee_code='T1')['payslips']), 1)
+        self.assertFalse(self.call('payslip_list', employee_code='M1')['payslips'])
+        self.call('payslip_pdf', expect=404, employee_code=manager.registration_number, payslip_id=slip.id)
+        with patch.object(self.env.registry['ir.actions.report'], '_render_qweb_pdf', lambda *a, **k: (b'%PDF-x', 'pdf')):
+            self.assertEqual(self.call('payslip_pdf', employee_code='T1', payslip_id=slip.id), b'%PDF-x')
+        slip.state = 'draft'
+        self.call('payslip_pdf', expect=404, employee_code='T1', payslip_id=slip.id)
+        self.assertFalse(slip.ft_pms_released)
+
+    def test_attendance(self):
+        employee = self.onboard()
+        self.env['resource.calendar.leaves'].search([('date_from', '<', '2026-11-07'), ('date_to', '>', '2026-11-02')]).unlink()
+        week = dict(date_from='2026-11-02', date_to='2026-11-08')  # Monday to Sunday
+        rows = [dict(employee_code='T1', date=d, hours=h) for d, h in
+                (('2026-11-02', 9), ('2026-11-03', 5), ('2026-11-04', 2), ('2026-11-06', 6), ('2026-11-06', 2))]  # Thursday: nothing
+        out = self.call('attendance_sync', rows=rows + [dict(employee_code='NOPE', date='2026-11-02', hours=8)], **week)
+        self.assertEqual((out['saved'], out['unknown_employees']), (4, ['NOPE']))
+        self.call('attendance_sync', expect=400, rows=[dict(employee_code='T1', date='2026-12-01', hours=8)], **week)
+        slip = self.env['hr.payslip'].create({'name': 'W', 'employee_id': employee.id,
+                                              'date_from': date(2026, 11, 2), 'date_to': date(2026, 11, 6)})
+        # 9 h and 6+2 h full, 5 h half, 2 h and nothing LOP
+        self.assertEqual((slip.ft_ts_status, slip.ft_ts_full_days, slip.ft_ts_half_days, slip.ft_ts_lop_days), ('ok', 2, 1, 2.5))
+        other = self.env['hr.payslip'].create({'name': 'O', 'employee_id': employee.parent_id.id,
+                                               'date_from': date(2026, 11, 2), 'date_to': date(2026, 11, 6)})
+        self.assertEqual((other.ft_ts_status, other.ft_ts_lop_days), ('none', 0), 'no timesheets: nothing deducted')
+        slip.write({'state': 'validated', 'done_date': datetime.now()})
+        out = self.call('attendance_sync', rows=[dict(employee_code='T1', date='2026-11-04', hours=8)], **week)
+        self.assertEqual((out['saved'], out['closed_skipped']), (0, 1))
+        self.assertEqual(sorted(self.env['ft.pms.attendance'].search([('employee_id', '=', employee.id)]).mapped('hours')), [2, 5, 8, 9],
+                         'a closed pay period keeps its hours')

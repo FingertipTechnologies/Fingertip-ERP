@@ -118,14 +118,16 @@ class FtPaymentReminderMixin(models.AbstractModel):
         partner = self._ft_reminder_partner()
         if not partner.email:
             self.ft_reminder_last_status = 'Not sent: customer has no email'
+            self._ft_log_reminder(kind, state='failed', failure_reason='Customer has no email')
             return False
         template = self.env.ref(self._ft_reminder_templates[kind])
         salesperson = self._ft_reminder_salesperson()
         cc = salesperson.email_formatted if salesperson.email else False
-        template.with_company(self.company_id).send_mail(
+        mail_id = template.with_company(self.company_id).send_mail(
             self.id, email_values={'email_cc': cc} if cc else None)
         label = 'before due date' if kind == 'before' else 'overdue'
         to_text = partner.email + (f' (cc {salesperson.email})' if cc else '')
+        self._ft_log_reminder(kind, mail_id=mail_id, recipient=to_text)
         self.ft_reminder_last_date = today
         self.ft_reminder_last_status = f'Sent ({label}) to {to_text}'
         self.message_post(
@@ -134,6 +136,24 @@ class FtPaymentReminderMixin(models.AbstractModel):
             message_type='comment', subtype_xmlid='mail.mt_note')
         return True
 
+    def _ft_log_reminder(self, kind, state='queued', **vals):
+        self.ensure_one()
+        partner = self._ft_reminder_partner()
+        return self.env['ft.payment.reminder.log'].sudo().create({
+            'res_model': self._name,
+            'res_id': self.id,
+            'document_name': f'{self._ft_reminder_label} {self.display_name}',
+            'partner_id': partner.id,
+            'company_id': self.company_id.id,
+            'kind': kind,
+            'state': state,
+            'recipient': partner.email,
+            'due_date': self._ft_reminder_due_date(),
+            'amount': self._ft_reminder_amount(),
+            'currency_id': self.currency_id.id,
+            **vals,
+        })
+
     @api.model
     def _ft_run_reminders(self, today=None):
         today = today or self._ft_india_today()
@@ -141,13 +161,16 @@ class FtPaymentReminderMixin(models.AbstractModel):
         if today.weekday() == SUNDAY:
             return sent
         for record in self.sudo().search(self._ft_reminder_domain(), order='id'):
+            kind = False
             try:
                 with self.env.cr.savepoint():
                     kind = record._ft_reminder_kind_today(today)
                     if kind and record._ft_send_reminder(kind, today):
                         sent += 1
-            except Exception:
+            except Exception as exc:
                 _logger.exception('Payment reminder failed for %s', record)
+                if kind:
+                    record._ft_log_reminder(kind, state='failed', failure_reason=str(exc))
         return sent
 
     @api.model

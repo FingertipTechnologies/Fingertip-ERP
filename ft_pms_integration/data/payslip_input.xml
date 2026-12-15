@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo noupdate="1">
+    <!-- Filled on Compute Sheet from PMS timesheets: 8 h or more a full day, 4 to 8 h a half day, less LOP.
+         A salary rule reads it as inputs.FT_TS_LOP.amount (days). -->
+    <record id="input_type_timesheet_lop" model="hr.payslip.input.type">
+        <field name="name">LOP Days (PMS Timesheets)</field>
+        <field name="code">FT_TS_LOP</field>
+    </record>
+</odoo>

@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_history_import" model="ir.ui.view">
+        <field name="name">ft.accounting.history.import.form</field>
+        <field name="model">ft.accounting.history.import</field>
+        <field name="arch" type="xml">
+            <form>
+                <p>CSV columns: entry, date, journal, account, partner, reference, label, debit, credit, due_date, match.
+                   One row per debit/credit line; rows with the same <b>entry</b> make one journal entry. Rows with the same
+                   <b>match</b> are an invoice and its payments.</p>
+                <group>
+                    <field name="company_id" groups="base.group_multi_company"/>
+                    <field name="file" filename="filename"/>
+                    <field name="filename" invisible="1"/>
+                    <field name="date_from"/>
+                    <field name="date_to"/>
+                </group>
+                <field name="result" invisible="not result"/>
+                <footer>
+                    <button name="action_check" type="object" string="1. Check (nothing is saved)" class="btn-primary"/>
+                    <button name="action_import" type="object" string="2. Import as Drafts"/>
+                    <button name="action_reconcile" type="object" string="3. Link Payments (after posting)"/>
+                    <button special="cancel" string="Close"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+    <record id="action_history_import" model="ir.actions.act_window">
+        <field name="name">Accounting History Import</field>
+        <field name="res_model">ft.accounting.history.import</field>
+        <field name="view_mode">form</field>
+        <field name="target">new</field>
+    </record>
+    <menuitem id="menu_history_import" parent="account.menu_finance_entries" action="action_history_import"
+              sequence="99" groups="account.group_account_manager"/>
+</odoo>

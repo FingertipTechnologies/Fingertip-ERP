@@ -1,6 +1,6 @@
 {
     'name': 'Payment Reminders',
-    'version': '19.0.1.0.0',
+    'version': '19.0.1.1.0',
     'category': 'Accounting',
     'summary': 'Daily email reminders for unpaid invoices and pro formas',
     'description': """
@@ -11,16 +11,21 @@ confirmed sales order (pro forma) is paid:
 * every alternate day after the due date (day 1, 3, 5 ...), Sundays skipped.
 
 Stop Reminder (Yes/No) on the invoice, the sales order and the customer.
+
+Every attempt, sent or failed, is kept in Accounting > Customers > Reminder Log.
 """,
     'author': 'Fingertipplus Technologies',
     'license': 'AGPL-3',
     'depends': ['account', 'sale_management', 'mail', 'payment_status_in_sale', 'custom_invoice'],
     'data': [
+        'security/ir.model.access.csv',
+        'security/payment_reminder_log_rule.xml',
         'data/mail_template_data.xml',
         'data/ir_cron.xml',
         'views/res_partner_views.xml',
         'views/account_move_views.xml',
         'views/sale_order_views.xml',
+        'views/payment_reminder_log_views.xml',
     ],
     'installable': True,
 }

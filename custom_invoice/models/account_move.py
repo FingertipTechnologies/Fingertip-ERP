@@ -63,6 +63,17 @@ class AccountMove(models.Model):
                     res['invoice_cash_rounding_id'] = rounding.id
         return res
 
+    @api.depends('partner_id')
+    def _compute_invoice_payment_term_id(self):
+        """Draft customer invoices without any payment terms get '5 Days'."""
+        super()._compute_invoice_payment_term_id()
+        term = self.env.ref('custom_invoice.payment_term_5_days', raise_if_not_found=False)
+        if term and term.active:
+            self.filtered(
+                lambda m: m.move_type == 'out_invoice' and m.state == 'draft'
+                and not m.invoice_payment_term_id
+            ).invoice_payment_term_id = term
+
     @api.depends('company_id')
     def _compute_narration(self):
         for move in self:

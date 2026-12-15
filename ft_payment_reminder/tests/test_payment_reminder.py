@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
+from odoo.tools import mute_logger
 
 from odoo.addons.ft_payment_reminder.models.payment_reminder_mixin import (
     format_indian_amount, reminder_kind)
@@ -146,3 +148,54 @@ class TestPaymentReminder(TransactionCase):
         # no payment terms: due on the order date
         order.payment_term_id = False
         self.assertEqual(order._ft_reminder_due_date(), date(2026, 11, 10))
+
+    def _logs(self, record):
+        return self.env['ft.payment.reminder.log'].search([
+            ('res_model', '=', record._name), ('res_id', '=', record.id)])
+
+    def test_log_follows_mail(self):
+        today = date(2026, 11, 21)
+        move = self._invoice(self._customer(), today - timedelta(days=1))
+        self.env['account.move']._ft_run_reminders(today)
+        log = self._logs(move)
+        self.assertEqual((log.state, log.kind, log.amount), ('queued', 'overdue', 1000))
+        mail = self._mails(move)
+        mail.write({'state': 'exception', 'failure_reason': 'SMTP refused'})
+        self.assertEqual((log.state, log.failure_reason), ('failed', 'SMTP refused'))
+        mail.write({'state': 'sent', 'failure_reason': False})
+        self.assertEqual((log.state, log.failure_reason), ('sent', False))
+
+    def test_log_failures(self):
+        today = date(2026, 11, 21)
+        move = self._invoice(self.env['res.partner'].create({'name': 'No Mail'}),
+                             today - timedelta(days=1))
+        move2 = self._invoice(self._customer(), today - timedelta(days=1))
+        Move = self.env.registry['account.move']
+        with patch.object(Move, '_ft_reminder_salesperson', side_effect=ValueError('boom')), \
+                mute_logger('odoo.addons.ft_payment_reminder.models.payment_reminder_mixin'):
+            self.env['account.move']._ft_run_reminders(today)
+        self.assertEqual(self._logs(move).failure_reason, 'Customer has no email')
+        self.assertEqual((self._logs(move2).state, self._logs(move2).failure_reason), ('failed', 'boom'))
+
+    def test_five_day_terms(self):
+        term = self.env.ref('custom_invoice.payment_term_5_days')
+        partner = self._customer()
+        move = self._invoice(partner, date(2026, 11, 10))
+        self.assertEqual(move.invoice_payment_term_id, term)
+        draft = move.copy({'invoice_date': date(2026, 11, 10)})
+        self.assertEqual(draft.invoice_date_due, date(2026, 11, 15))
+        order = self.env['sale.order'].create({'partner_id': partner.id})
+        self.assertEqual(order.payment_term_id, term)
+        # a customer's own terms win
+        other = self.env.ref('account.account_payment_term_30days')
+        partner.property_payment_term_id = other
+        self.assertEqual(self.env['sale.order'].create({'partner_id': partner.id}).payment_term_id, other)
+        refund = self.env['account.move'].create({'move_type': 'out_refund', 'partner_id': self._customer().id})
+        self.assertFalse(refund.invoice_payment_term_id)
+        wording = b'within five days of the invoice/proforma date'
+        Report = self.env['ir.actions.report']
+        for xmlid, record in (('account.account_invoices', draft),
+                              ('custom_invoice.custom_invoice_report', draft),
+                              ('sale.action_report_pro_forma_invoice', order)):
+            html = Report._render_qweb_html(xmlid, record.ids)[0]
+            self.assertEqual(html.count(wording), 1, xmlid)

@@ -61,4 +61,73 @@
             </field>
         </field>
     </record>
+
+    <record id="view_payslip_form_pms" model="ir.ui.view">
+        <field name="name">hr.payslip.form.pms</field>
+        <field name="model">hr.payslip</field>
+        <field name="inherit_id" ref="hr_payroll.view_hr_payslip_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//form/header" position="inside">
+                <field name="ft_pms_released" invisible="1"/>
+                <button name="action_ft_release" type="object" string="Release to Employee"
+                        invisible="ft_pms_released or state not in ('validated', 'paid')" groups="hr_payroll.group_hr_payroll_user"/>
+                <button name="action_ft_withdraw" type="object" string="Withdraw from Employee"
+                        invisible="not ft_pms_released" groups="hr_payroll.group_hr_payroll_user"/>
+            </xpath>
+            <xpath expr="//notebook" position="inside">
+                <page string="Timesheet Attendance" name="ft_timesheet_attendance">
+                    <group>
+                        <field name="ft_ts_status"/>
+                        <field name="ft_ts_full_days" invisible="ft_ts_status != 'ok'"/>
+                        <field name="ft_ts_half_days" invisible="ft_ts_status != 'ok'"/>
+                        <field name="ft_ts_lop_days" invisible="ft_ts_status != 'ok'"/>
+                    </group>
+                    <p class="text-muted">From approved PMS timesheets: 8 hours or more is a full day, 4 to 8 hours a half day,
+                        less than 4 hours (or nothing logged) is LOP. Public holidays and approved leave are not counted.
+                        Compute Sheet puts the LOP days on the input "LOP Days (PMS Timesheets)".
+                        Corrections are made in PMS; days on a validated payslip no longer change.</p>
+                </page>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="action_payslip_release" model="ir.actions.server">
+        <field name="name">Release to Employee</field>
+        <field name="model_id" ref="hr_payroll.model_hr_payslip"/>
+        <field name="binding_model_id" ref="hr_payroll.model_hr_payslip"/>
+        <field name="group_ids" eval="[(4, ref('hr_payroll.group_hr_payroll_user'))]"/>
+        <field name="state">code</field>
+        <field name="code">records.action_ft_release()</field>
+    </record>
+
+    <record id="view_pms_milestone_list" model="ir.ui.view">
+        <field name="name">ft.pms.milestone.list</field>
+        <field name="model">ft.pms.milestone</field>
+        <field name="arch" type="xml">
+            <list create="0" edit="0" delete="0">
+                <field name="pms_id" optional="hide"/>
+                <field name="project_name"/>
+                <field name="name"/>
+                <field name="contract_ref"/>
+                <field name="partner_id"/>
+                <field name="currency_id" column_invisible="1"/>
+                <field name="amount"/>
+                <field name="billing_date"/>
+                <field name="approved_by"/>
+                <field name="evidence" optional="show"/>
+                <field name="delivery_status"/>
+                <field name="invoice_id"/>
+                <field name="invoice_state"/>
+                <field name="payment_state"/>
+                <button name="action_open_invoice" type="object" string="Invoice" icon="fa-external-link"/>
+            </list>
+        </field>
+    </record>
+    <record id="action_pms_milestone" model="ir.actions.act_window">
+        <field name="name">PMS Milestones</field>
+        <field name="res_model">ft.pms.milestone</field>
+        <field name="view_mode">list</field>
+    </record>
+    <menuitem id="menu_pms_milestone" name="PMS Milestones" parent="account.menu_finance_receivables"
+              action="action_pms_milestone" sequence="91" groups="account.group_account_invoice,account.group_account_readonly"/>
 </odoo>

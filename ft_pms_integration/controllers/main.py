@@ -43,4 +43,7 @@ class PmsApi(http.Controller):
         except (KeyError, TypeError, ValueError):
             _logger.exception('PMS API %s: bad payload', action)
             return self._json({'error': 'invalid_payload', 'message': 'Missing or invalid values.'}, 400)
+        if isinstance(result, bytes):
+            return request.make_response(result, headers=[
+                ('Content-Type', 'application/pdf'), ('Cache-Control', 'no-store')])
         return self._json(result)

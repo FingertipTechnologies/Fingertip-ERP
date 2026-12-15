@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_pms_milestone_invoice,pms milestone billing,model_ft_pms_milestone,account.group_account_invoice,1,0,0,0
+access_pms_milestone_readonly,pms milestone readonly,model_ft_pms_milestone,account.group_account_readonly,1,0,0,0
+access_pms_attendance_payroll,pms attendance payroll,model_ft_pms_attendance,hr_payroll.group_hr_payroll_user,1,0,0,0

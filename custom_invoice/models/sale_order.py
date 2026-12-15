@@ -34,6 +34,16 @@ class SaleOrder(models.Model):
         for order in self:
             order.note = DEFAULT_BANK_NOTE
 
+    @api.depends('partner_id')
+    def _compute_payment_term_id(self):
+        """Quotations of customers without payment terms get '5 Days'."""
+        super()._compute_payment_term_id()
+        term = self.env.ref('custom_invoice.payment_term_5_days', raise_if_not_found=False)
+        if term and term.active:
+            self.filtered(
+                lambda o: o.state in ('draft', 'sent') and not o.payment_term_id
+            ).payment_term_id = term
+
     @api.depends('order_line.price_subtotal', 'currency_id', 'company_id',
                  'payment_term_id', 'invoice_cash_rounding_id')
     def _compute_amounts(self):

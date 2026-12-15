@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_whatsapp_template_form_reminder" model="ir.ui.view">
+        <field name="name">whatsapp.template.form.reminder</field>
+        <field name="model">whatsapp.template</field>
+        <field name="inherit_id" ref="whatsapp.whatsapp_template_view_form"/>
+        <field name="arch" type="xml">
+            <field name="phone_field" position="after">
+                <field name="ft_reminder_kind"/>
+            </field>
+        </field>
+    </record>
+</odoo>

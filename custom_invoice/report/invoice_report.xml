@@ -111,6 +111,7 @@
                             </td>
                             <td>
                                 <strong>Payment Terms:</strong> <span t-esc="o.invoice_payment_term_id.name or 'N/A'"/>
+                                <div t-if="o.invoice_payment_term_id.note" t-field="o.invoice_payment_term_id.note"/>
                             </td>
                         </tr>
 

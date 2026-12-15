@@ -1,5 +1,6 @@
 import base64
 import binascii
+from collections import defaultdict
 
 from odoo import fields, models
 
@@ -48,6 +49,11 @@ class PmsApi(models.AbstractModel):
             'leave_decide': self._leave_decide,
             'leave_status': self._leave_status,
             'leave_history': self._leave_history,
+            'milestone_upsert': self._milestone_upsert,
+            'milestone_status': self._milestone_status,
+            'payslip_list': self._payslip_list,
+            'attendance_sync': self._attendance_sync,
+            'payslip_pdf': self._payslip_pdf,
         }
 
     def _company(self, payload):
@@ -323,3 +329,99 @@ class PmsApi(models.AbstractModel):
     def _leave_status(self, payload):
         refs = payload['refs'][:500]
         return {'leaves': [self._leave_values(leave) for leave in self.env['hr.leave'].search([('ft_pms_ref', 'in', refs)])]}
+
+    # -- milestones --------------------------------------------------------
+    def _milestone_upsert(self, payload):
+        company, pms_id = self._company(payload), text(payload, 'pms_id')
+        Milestone = self.env['ft.pms.milestone'].with_company(company)
+        milestone = Milestone.search([('company_id', '=', company.id), ('pms_id', '=', pms_id)])
+        code = text(payload, 'customer_code')
+        partner = self.env['res.partner'].search([('customer_code', '=', code), ('company_id', 'in', [False, company.id])])
+        if len(partner) != 1:
+            raise PmsError(f'Billing customer {code} is not in the ERP.', 'unknown_customer')
+        currency_code = text(payload, 'currency')
+        currency = self.env['res.currency'].search([('name', '=', currency_code)])
+        if not currency:
+            raise PmsError(f'Currency {currency_code} is not active in the ERP.', 'unknown_currency')
+        amount = float(payload['amount'])
+        if not amount > 0:
+            raise PmsError('The amount must be more than zero.')
+        vals = {
+            'name': text(payload, 'name'), 'project_name': text(payload, 'project'),
+            'contract_ref': text(payload, 'contract', False), 'partner_id': partner.id,
+            'amount': amount, 'currency_id': currency.id,
+            'billing_date': day(payload, 'billing_date'), 'evidence': text(payload, 'evidence'),
+            'approved_by': text(payload, 'approved_by'), 'delivery_status': text(payload, 'delivery_status'),
+        }
+        if not milestone:
+            milestone = Milestone.create({**vals, 'pms_id': pms_id, 'company_id': company.id})
+            milestone._create_draft_invoice()
+        elif milestone.invoice_id.state == 'draft':
+            milestone.write(vals)
+            milestone._update_draft_invoice()
+        # posted or cancelled: Finance corrects it through its own process
+        return milestone._pms_values()
+
+    def _milestone_status(self, payload):
+        company = self._company(payload)
+        return {'milestones': [m._pms_values() for m in self.env['ft.pms.milestone'].search([
+            ('company_id', '=', company.id), ('pms_id', 'in', payload['pms_ids'][:500])])]}
+
+    # -- attendance from timesheets ------------------------------------------
+    def _attendance_sync(self, payload):
+        """Approved timesheet hours per employee and day. Replaces what PMS sent for the range,
+        except days already on a validated payslip: those are closed."""
+        company, date_from, date_to = self._company(payload), day(payload, 'date_from'), day(payload, 'date_to')
+        if date_to < date_from or (date_to - date_from).days > 62:
+            raise PmsError('Send at most 62 days, date_from first.', 'invalid_payload', 400)
+        closed = defaultdict(list)
+        for slip in self.env['hr.payslip'].search([('company_id', '=', company.id), ('state', 'in', ('validated', 'paid')),
+                                                   ('date_from', '<=', date_to), ('date_to', '>=', date_from)]):
+            closed[slip.employee_id.id].append((slip.date_from, slip.date_to))
+
+        def is_closed(employee_id, date):
+            return any(start <= date <= end for start, end in closed[employee_id])
+
+        Attendance = self.env['ft.pms.attendance']
+        old = Attendance.search([('company_id', '=', company.id), ('date', '>=', date_from), ('date', '<=', date_to)])
+        kept = old.filtered(lambda a: is_closed(a.employee_id.id, a.date))
+        (old - kept).unlink()
+        kept = {(a.employee_id.id, a.date) for a in kept}
+        rows = payload.get('rows') or []
+        codes = {str(row.get('employee_code') or '').strip() for row in rows}
+        by_code = {e.registration_number: e for e in self.env['hr.employee'].with_company(company).search([
+            ('company_id', '=', company.id), ('registration_number', 'in', list(codes))])}
+        vals, unknown, skipped = {}, set(), 0
+        for row in rows:
+            code, date, hours = str(row.get('employee_code') or '').strip(), day(row, 'date'), float(row.get('hours') or 0)
+            employee = by_code.get(code)
+            if not employee:
+                unknown.add(code)
+            elif not date_from <= date <= date_to or hours < 0 or hours > 24:
+                raise PmsError(f'Row {code} {date}: date outside the range or hours not 0-24.', 'invalid_payload', 400)
+            elif (employee.id, date) in kept or is_closed(employee.id, date):
+                skipped += 1
+            else:
+                key = (employee.id, date)
+                vals[key] = {'employee_id': employee.id, 'date': date, 'hours': vals.get(key, {}).get('hours', 0) + hours}
+        Attendance.create(list(vals.values()))
+        return {'saved': len(vals), 'closed_skipped': skipped, 'unknown_employees': sorted(unknown)}
+
+    # -- payslips ----------------------------------------------------------
+    def _payslips(self, employee):
+        return self.env['hr.payslip'].with_company(employee.company_id).search([
+            ('employee_id', '=', employee.id), ('company_id', '=', employee.company_id.id),
+            ('ft_pms_released', '=', True), ('state', 'in', ('validated', 'paid'))], order='date_from desc, id desc')
+
+    def _payslip_list(self, payload):
+        return {'payslips': [{
+            'id': slip.id, 'name': slip.name, 'date_from': slip.date_from, 'date_to': slip.date_to,
+        } for slip in self._payslips(self._employee(payload))]}
+
+    def _payslip_pdf(self, payload):
+        slip = self._payslips(self._employee(payload)).filtered(lambda s: s.id == int(payload['payslip_id']))
+        if not slip:
+            raise PmsError('This payslip is not available.', 'not_found', 404)
+        report = next(iter(slip._get_pdf_reports()))
+        return self.env['ir.actions.report'].with_context(
+            lang=slip.employee_id.lang or self.env.lang)._render_qweb_pdf(report, slip.id)[0]
