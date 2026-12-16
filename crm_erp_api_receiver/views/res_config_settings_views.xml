@@ -13,8 +13,7 @@
                         </setting>
                     </block>
                     <block title="ERP to CRM/PMS (existing company codes only)">
-                        <setting string="CRM/PMS Customer Code API URL"
-                                 help="ERP endpoint, e.g. https://erp-host/api/v1/erp/customer-code/sync.">
+                        <setting string="CRM/PMS Customer Code API URL">
                             <field name="crm_pms_api_url"/>
                         </setting>
                         <setting string="CRM/PMS Receiver Bearer Token">
