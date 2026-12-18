@@ -161,6 +161,13 @@ class PmsApi(models.AbstractModel):
         pending_hours = dict(self.env['hr.leave']._read_group([
             ('employee_id', '=', employee.id), ('state', 'in', ('confirm', 'validate1'))],
             ['holiday_status_id'], ['number_of_hours:sum']))
+        # what an unlimited type (Loss of Pay) has used: approved, starting this calendar year
+        year = datetime(datetime.now().year, 1, 1)
+        taken = self.env['hr.leave']._read_group([
+            ('employee_id', '=', employee.id), ('state', '=', 'validate'),
+            ('date_from', '>=', year), ('date_from', '<', year.replace(year=year.year + 1))],
+            ['holiday_status_id'], ['number_of_days:sum', 'number_of_hours:sum'])
+        taken = {leave_type: (days, hours) for leave_type, days, hours in taken}
         result = []
         for leave_type in types:
             info = data.get(leave_type.id)
@@ -176,6 +183,7 @@ class PmsApi(models.AbstractModel):
                 'balance': info['remaining_leaves'] if leave_type.requires_allocation else 0,
                 'available': info['virtual_remaining_leaves'] if leave_type.requires_allocation else 0,
                 'pending_days': (pending_hours if hours else pending).get(leave_type, 0),
+                'used': 0 if leave_type.requires_allocation else taken.get(leave_type, (0, 0))[hours],
             })
         return {'types': result, 'holidays': self._holidays(employee)}
 
