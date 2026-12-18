@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_employee_form_pms" model="ir.ui.view">
+        <field name="name">hr.employee.form.pms</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header" position="inside">
+                <field name="ft_pms_ready" invisible="1" groups="hr.group_hr_user"/>
+                <button name="action_ft_pms_ready" type="object" string="HR Setup Ready"
+                        invisible="ft_pms_ready" groups="hr.group_hr_user"/>
+                <button name="action_ft_pms_not_ready" type="object" string="Reopen HR Setup"
+                        invisible="not ft_pms_ready" groups="hr.group_hr_user"/>
+            </xpath>
+            <xpath expr="//field[@name='work_email']/.." position="after">
+                <h5 class="d-flex align-items-baseline mb-0" groups="hr.group_hr_user">
+                    <i class="fa fa-id-badge fa-fw me-1 text-primary" title="Employee Code"/>
+                    <field name="registration_number" string="Employee Code" placeholder="Employee Code" class="w-100 w-sm-75"/>
+                </h5>
+                <h5 class="d-flex align-items-baseline mb-0" groups="hr.group_hr_user" invisible="not ft_pms_employee_id">
+                    <i class="fa fa-link fa-fw me-1 text-primary" title="CRM Record ID"/>
+                    <span class="me-1">CRM Record ID:</span>
+                    <field name="ft_pms_employee_id" options="{'enable_formatting': False}"/>
+                </h5>
+            </xpath>
+            <field name="job_title" position="after">
+                <field name="ft_joining_date" groups="hr.group_hr_user"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="view_employee_list_pms" model="ir.ui.view">
+        <field name="name">hr.employee.list.pms</field>
+        <field name="model">hr.employee</field>
+        <field name="inherit_id" ref="hr.view_employee_tree"/>
+        <field name="arch" type="xml">
+            <field name="work_email" position="after">
+                <field name="ft_pms_employee_id" optional="show" groups="hr.group_hr_user" options="{'enable_formatting': False}"/>
+            </field>
+        </field>
+    </record>
+
+    <record id="action_employee_ready" model="ir.actions.server">
+        <field name="name">HR Setup Ready (PMS)</field>
+        <field name="model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_model_id" ref="hr.model_hr_employee"/>
+        <field name="binding_view_types">list</field>
+        <field name="group_ids" eval="[(4, ref('hr.group_hr_user'))]"/>
+        <field name="state">code</field>
+        <field name="code">records.action_ft_pms_ready()</field>
+    </record>
+
+    <record id="view_leave_list_pms" model="ir.ui.view">
+        <field name="name">hr.leave.list.pms</field>
+        <field name="model">hr.leave</field>
+        <field name="inherit_id" ref="hr_holidays.hr_leave_view_tree"/>
+        <field name="arch" type="xml">
+            <field name="state" position="before">
+                <field name="ft_pms_manager_id" optional="show"/>
+                <field name="ft_pms_ref" optional="hide"/>
+            </field>
+        </field>
+    </record>
+</odoo>

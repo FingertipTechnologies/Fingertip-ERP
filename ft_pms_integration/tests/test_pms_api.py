@@ -1,0 +1,156 @@
+import base64
+import json
+from datetime import date, datetime, timedelta
+
+from odoo.exceptions import UserError
+from odoo.tests import HttpCase, new_test_user, tagged
+
+
+@tagged('post_install', '-at_install')
+class TestPmsApi(HttpCase):
+
+    def setUp(self):
+        super().setUp()
+        self.token = self.api_key('pms_api', 'base.group_user,ft_pms_integration.group_pms_api')
+        self.company = self.env.company
+        self.env['hr.employee'].search([('registration_number', 'in', ('T1', 'M1'))]).registration_number = False
+
+    def api_key(self, login, groups):
+        user = new_test_user(self.env, login, groups=groups)
+        return self.env['res.users.apikeys'].with_user(user)._generate(None, 'PMS', datetime.now() + timedelta(days=30))
+
+    def call(self, action, expect=200, token=None, **payload):
+        payload.setdefault('company', self.company.name)
+        res = self.url_open('/api/v1/pms/' + action, data=json.dumps(payload),
+                            headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + (self.token if token is None else token)})
+        self.assertEqual(res.status_code, expect, res.text[:400])
+        self.env.invalidate_all()
+        return res.json() if 'json' in res.headers['Content-Type'] else res.content
+
+    def onboard(self):
+        self.call('employee_upsert', employee_code='M1', name='Mgr')
+        out = self.call('employee_upsert', employee_code='T1', name='Emp', work_email='emp.t1@example.com',
+                        joining_date='2026-01-05', department='PMS Test', manager_code='M1')
+        return self.env['hr.employee'].browse(out['erp_employee_id'])
+
+    def test_auth(self):
+        self.call('leave_info', expect=401, token='bad', employee_code='T1')
+        self.call('leave_info', expect=401, token='', employee_code='T1')
+        other = self.api_key('no_pms_api', 'base.group_user')
+        self.call('leave_info', expect=401, token=other, employee_code='T1')
+        self.call('leave_info', expect=422, employee_code='T1')  # accepted; no such employee
+        self.env['res.users.apikeys'].search([('user_id.login', '=', 'pms_api')]).sudo().unlink()
+        self.call('leave_info', expect=401, employee_code='T1')
+
+    def test_employee(self):
+        employee = self.onboard()
+        again = self.onboard()
+        self.assertEqual(employee, again)
+        self.assertEqual(employee.parent_id.name, 'Mgr')
+        with self.assertRaises(UserError):
+            employee.action_ft_pms_ready()
+        employee.contract_date_start = date(2026, 1, 5)
+        employee.action_ft_pms_ready()
+        self.assertEqual(self.call('employee_upsert', employee_code='T1', name='Emp')['hr_status'], 'ready')
+        self.call('employee_upsert', expect=409, employee_code='T2', name='X', work_email='emp.t1@example.com')
+
+    def test_lookup(self):
+        employee = self.onboard()
+        rows = [{'key': 1, 'email': 'EMP.T1@example.com '}, {'key': 2, 'code': 'T1'}, {'key': 3, 'name': ' emp', 'email': 'x@y.z'}, {'key': 4}]
+        out = self.call('employee_lookup', employees=rows)['employees']
+        self.assertEqual([(r['employee_code'], r['suggestion']) for r in out], [('T1', ''), ('T1', ''), ('', 'T1'), ('', '')])
+        self.assertEqual(out[0]['erp_employee_id'], employee.id)
+        self.call('employee_lookup', employees=[{'key': 1, 'code': 'T1', 'pms_employee_id': 4321}])
+        self.assertEqual(employee.ft_pms_employee_id, 4321)
+        self.call('employee_upsert', employee_code='T1', name='Emp', pms_employee_id=4322)
+        self.assertEqual(employee.ft_pms_employee_id, 4322)
+
+    def test_leave(self):
+        employee = self.onboard()
+        half = self.env['hr.leave.type'].create({'name': 'Half', 'request_unit': 'half_day', 'requires_allocation': False,
+                                                 'leave_validation_type': 'manager', 'company_id': self.company.id, 'ft_portal_visible': True})
+        monday = date.today() + timedelta(days=14 - date.today().weekday())
+        args = dict(employee_code='T1', ref='r1', type_id=half.id, date_from=str(monday), date_to=str(monday),
+                    from_period='am', to_period='am')
+        out = self.call('leave_apply', **args)
+        self.assertEqual((out['duration'], out['state']), (0.5, 'confirm'))
+        self.assertEqual(self.call('leave_apply', **args)['erp_leave_id'], out['erp_leave_id'], 'retry')
+        self.call('leave_apply', expect=422, **dict(args, ref='r2'))  # overlap
+        files = lambda *names: [{'name': n, 'data': base64.b64encode(b'%PDF-1.4 x').decode()} for n in names]
+        thursday = str(monday + timedelta(days=3))
+        doc = dict(args, ref='rdoc', date_from=thursday, date_to=thursday)
+        for bad in (files('a.html'), files('noext'), files(*['a.pdf'] * 6), [{'name': 'a.pdf', 'data': '***'}]):
+            self.call('leave_apply', expect=400 if bad[0]['data'] == '***' else 422, **dict(doc, documents=bad))
+        for _retry in range(2):
+            kept = self.call('leave_apply', **dict(doc, documents=files('a.pdf', 'b.JPG')))['erp_leave_id']
+        attached = self.env['hr.leave'].browse(kept).attachment_ids
+        self.assertEqual(sorted(attached.mapped(lambda a: (a.name, a.mimetype))), [('a.pdf', 'application/pdf'), ('b.JPG', 'image/jpeg')])
+        self.assertEqual(attached[0].raw, b'%PDF-1.4 x')
+        self.call('leave_cancel', employee_code='T1', ref='rdoc')
+        self.call('leave_decide', expect=403, employee_code='T1', ref='r1', approver_code='T1', decision='approve')
+        hr = dict(employee_code='T1', ref='r1', role='hr', approver_name='HR Person', decision='approve')
+        leave = self.env['hr.leave'].browse(out['erp_leave_id'])
+        self.assertEqual((leave.request_date_from_period, leave.request_date_to_period), ('am', 'am'), 'forenoon')
+        for _retry in range(2):  # the manager alone is enough
+            ok = self.call('leave_decide', employee_code='T1', ref='r1', approver_code='M1', decision='approve')
+            self.assertEqual(ok['state'], 'validate')
+        self.assertEqual(self.call('leave_decide', **hr)['state'], 'validate')
+        self.assertEqual(leave.first_approver_id.registration_number, 'M1')
+        friday = monday + timedelta(days=4)
+        pm = dict(args, ref='rhr', date_from=str(friday), date_to=str(friday), from_period='pm', to_period='pm')
+        pm_leave = self.env['hr.leave'].browse(self.call('leave_apply', **pm)['erp_leave_id'])
+        self.assertEqual((pm_leave.request_date_from_period, pm_leave.request_date_to_period), ('pm', 'pm'), 'afternoon')
+        self.assertEqual(self.call('leave_decide', **dict(hr, ref='rhr'))['state'], 'validate', 'HR alone is enough')
+        self.call('leave_cancel', employee_code='T1', ref='rhr')
+        amended = self.call('leave_amend', **dict(args, to_period='pm'))
+        self.assertEqual((amended['duration'], amended['state']), (1, 'confirm'))
+        self.assertEqual(self.call('leave_cancel', employee_code='T1', ref='r1')['state'], 'cancel')
+        full = self.env['hr.leave.type'].create({'name': 'Full', 'request_unit': 'day', 'requires_allocation': True, 'ft_portal_visible': True,
+                                                 'company_id': self.company.id})
+        self.call('leave_apply', expect=422, **dict(args, ref='r3', type_id=full.id))  # half day refused
+        self.call('leave_apply', expect=422, **dict(args, ref='r4', type_id=full.id, to_period='pm'))  # no balance
+        offered = lambda: [t['id'] for t in self.call('leave_info', employee_code='T1')['types']]
+        self.assertNotIn(full.id, offered(), 'not granted to this employee')
+        hidden = self.env['hr.leave.type'].create({'name': 'Hidden', 'request_unit': 'day', 'requires_allocation': False,
+                                                   'company_id': self.company.id})
+        self.assertNotIn(hidden.id, offered())
+        self.call('leave_apply', expect=422, **dict(args, ref='r6', type_id=hidden.id, to_period='pm'))
+        self.env['hr.leave.allocation'].create({'name': 'a', 'employee_id': employee.id, 'holiday_status_id': full.id,
+                                                'number_of_days': 5, 'date_from': date(2026, 1, 1)}).action_approve()
+        self.assertIn(full.id, offered())
+        out = self.call('leave_apply', **dict(args, ref='r5', type_id=full.id, to_period='pm'))
+        info = {t['id']: t for t in self.call('leave_info', employee_code='T1')['types']}[full.id]
+        self.assertEqual((info['total'], info['balance'], info['available'], info['pending_days']), (5, 5, 4, 1))
+        self.assertEqual(len(self.call('leave_status', refs=['r1', 'r5'])['leaves']), 2)
+        both = self.env['hr.leave.type'].create({'name': 'Both', 'request_unit': 'day', 'requires_allocation': False,
+                                                 'leave_validation_type': 'both', 'company_id': self.company.id})
+        day = monday + timedelta(days=1)
+        self.env['hr.leave'].create({'employee_id': employee.id, 'holiday_status_id': both.id,
+                                     'request_date_from': day, 'request_date_to': day})  # entered in the ERP
+        history = {v['type_name']: v for v in self.call('leave_history', employee_code='T1')['leaves'] if v['state'] != 'cancel'}
+        self.assertEqual(set(history), {'Full', 'Both'})
+        ref = history['Both']['ref']
+        ok = self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
+        self.assertEqual(ok['state'], 'validate', 'also a type with two ERP approvals')
+
+    def test_holidays(self):
+        employee = self.onboard()
+        calendar = employee.resource_calendar_id or employee.company_id.resource_calendar_id
+        calendar.tz = 'Asia/Kolkata'
+        year = date.today().year
+        self.env.user.tz = 'Asia/Kolkata'  # HR enters them in India time
+        Holiday = self.env['resource.calendar.leaves']
+        Holiday.search([('resource_id', '=', False)]).unlink()
+        # 25 Dec in India is 24 Dec 18:30 to 25 Dec 18:29:59 UTC
+        Holiday.create({'name': 'Christmas', 'calendar_id': calendar.id, 'company_id': self.company.id,
+                        'date_from': datetime(year, 12, 24, 18, 30), 'date_to': datetime(year, 12, 25, 18, 29, 59)})
+        Holiday.create({'name': 'Wrong zone', 'date_from': datetime(year, 11, 9, 13), 'date_to': datetime(year, 11, 10, 12, 59, 59)})
+        Holiday.create({'name': 'Next year', 'date_from': datetime(year + 1, 1, 25, 18, 30), 'date_to': datetime(year + 1, 1, 26, 18, 29, 59)})
+        Holiday.create({'name': 'Old', 'date_from': datetime(year - 1, 1, 25), 'date_to': datetime(year - 1, 1, 26)})
+        Holiday.create({'name': 'Too far', 'date_from': datetime(year + 2, 1, 2), 'date_to': datetime(year + 2, 1, 3)})
+        Holiday.create({'name': 'Own leave', 'resource_id': employee.resource_id.id,
+                        'date_from': datetime(year, 6, 1), 'date_to': datetime(year, 6, 2)})
+        self.env.flush_all()
+        holidays = self.call('leave_info', employee_code='T1')['holidays']
+        self.assertEqual([(h['name'], h['date_from'], h['date_to']) for h in holidays],
+                         [('Wrong zone', f'{year}-11-10', f'{year}-11-10'), ('Christmas', f'{year}-12-25', f'{year}-12-25'), ('Next year', f'{year + 1}-01-26', f'{year + 1}-01-26')])
