@@ -1,6 +1,9 @@
 import base64
 import binascii
 from collections import defaultdict
+from datetime import datetime, timedelta
+
+import pytz
 
 from odoo import fields, models
 
@@ -174,7 +177,24 @@ class PmsApi(models.AbstractModel):
                 'available': info['virtual_remaining_leaves'] if leave_type.requires_allocation else 0,
                 'pending_days': (pending_hours if hours else pending).get(leave_type, 0),
             })
-        return {'types': result}
+        return {'types': result, 'holidays': self._holidays(employee)}
+
+    def _holidays(self, employee):
+        """Public holidays of this year and next (Time Off > Public Holidays),
+        as days in the employee's working-time zone."""
+        calendar = employee.resource_calendar_id or employee.company_id.resource_calendar_id
+        zone = pytz.timezone(calendar.tz or employee.tz or 'UTC')
+        year = datetime.now(zone).year
+        start, end = (zone.localize(datetime(y, 1, 1)).astimezone(pytz.utc).replace(tzinfo=None) for y in (year, year + 2))
+        holidays = self.env['resource.calendar.leaves'].search([
+            ('resource_id', '=', False), ('company_id', 'in', [False, employee.company_id.id]),
+            ('calendar_id', 'in', [False, calendar.id]), ('date_from', '<', end), ('date_to', '>=', start)],
+            order='date_from, id')
+        # A day counts from noon: a holiday entered in another time zone
+        # (e.g. 9 Nov 18:30 to 10 Nov 18:29 India time) is still 10 Nov.
+        local = lambda moment, shift: (pytz.utc.localize(moment).astimezone(zone) + shift).date()
+        return [{'name': holiday.name, 'date_from': local(holiday.date_from, timedelta(hours=12)),
+                 'date_to': local(holiday.date_to, timedelta(hours=-12))} for holiday in holidays]
 
     def _leave(self, payload):
         employee = self._employee(payload)

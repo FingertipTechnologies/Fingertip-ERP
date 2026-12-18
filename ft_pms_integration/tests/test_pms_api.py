@@ -134,6 +134,28 @@ class TestPmsApi(HttpCase):
         ok = self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
         self.assertEqual(ok['state'], 'validate', 'also a type with two ERP approvals')
 
+    def test_holidays(self):
+        employee = self.onboard()
+        calendar = employee.resource_calendar_id or employee.company_id.resource_calendar_id
+        calendar.tz = 'Asia/Kolkata'
+        year = date.today().year
+        self.env.user.tz = 'Asia/Kolkata'  # HR enters them in India time
+        Holiday = self.env['resource.calendar.leaves']
+        Holiday.search([('resource_id', '=', False)]).unlink()
+        # 25 Dec in India is 24 Dec 18:30 to 25 Dec 18:29:59 UTC
+        Holiday.create({'name': 'Christmas', 'calendar_id': calendar.id, 'company_id': self.company.id,
+                        'date_from': datetime(year, 12, 24, 18, 30), 'date_to': datetime(year, 12, 25, 18, 29, 59)})
+        Holiday.create({'name': 'Wrong zone', 'date_from': datetime(year, 11, 9, 13), 'date_to': datetime(year, 11, 10, 12, 59, 59)})
+        Holiday.create({'name': 'Next year', 'date_from': datetime(year + 1, 1, 25, 18, 30), 'date_to': datetime(year + 1, 1, 26, 18, 29, 59)})
+        Holiday.create({'name': 'Old', 'date_from': datetime(year - 1, 1, 25), 'date_to': datetime(year - 1, 1, 26)})
+        Holiday.create({'name': 'Too far', 'date_from': datetime(year + 2, 1, 2), 'date_to': datetime(year + 2, 1, 3)})
+        Holiday.create({'name': 'Own leave', 'resource_id': employee.resource_id.id,
+                        'date_from': datetime(year, 6, 1), 'date_to': datetime(year, 6, 2)})
+        self.env.flush_all()
+        holidays = self.call('leave_info', employee_code='T1')['holidays']
+        self.assertEqual([(h['name'], h['date_from'], h['date_to']) for h in holidays],
+                         [('Wrong zone', f'{year}-11-10', f'{year}-11-10'), ('Christmas', f'{year}-12-25', f'{year}-12-25'), ('Next year', f'{year + 1}-01-26', f'{year + 1}-01-26')])
+
     def test_milestone(self):
         partner = self.env['res.partner'].create({'name': 'PMS Cust', 'is_company': True, 'website': 'https://pmscust.example.com'})
         partner.customer_code = partner.customer_code or 'PMSTEST1'
