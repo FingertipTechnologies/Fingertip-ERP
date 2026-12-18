@@ -133,6 +133,26 @@ class TestPmsApi(HttpCase):
         ok = self.call('leave_decide', employee_code='T1', ref=ref, approver_code='M1', decision='approve')
         self.assertEqual(ok['state'], 'validate', 'also a type with two ERP approvals')
 
+    def test_used_unlimited(self):
+        employee = self.onboard()
+        lop = self.env['hr.leave.type'].create({'name': 'LOP', 'request_unit': 'half_day', 'requires_allocation': False,
+                                                'leave_validation_type': 'no_validation', 'company_id': self.company.id,
+                                                'ft_portal_visible': True})
+        def monday(year):  # first Monday of February
+            day = date(year, 2, 1)
+            return day + timedelta(days=-day.weekday() % 7)
+        year = date.today().year
+        for day, days in ((monday(year), 2), (monday(year) + timedelta(days=7), 1), (monday(year - 1), 3)):
+            leave = self.env['hr.leave'].create({'employee_id': employee.id, 'holiday_status_id': lop.id,
+                                                 'request_date_from': day, 'request_date_to': day + timedelta(days=days - 1)})
+            self.assertEqual(leave.state, 'validate')
+        refused = self.env['hr.leave'].create({'employee_id': employee.id, 'holiday_status_id': lop.id,
+                                               'request_date_from': monday(year) + timedelta(days=14),
+                                               'request_date_to': monday(year) + timedelta(days=14)})
+        refused.action_refuse()
+        info = {t['id']: t for t in self.call('leave_info', employee_code='T1')['types']}[lop.id]
+        self.assertEqual(info['used'], 3, 'approved this year only')
+
     def test_holidays(self):
         employee = self.onboard()
         calendar = employee.resource_calendar_id or employee.company_id.resource_calendar_id

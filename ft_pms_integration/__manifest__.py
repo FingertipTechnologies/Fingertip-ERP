@@ -1,6 +1,6 @@
 {
     'name': 'PMS Integration',
-    'version': '19.0.1.9.0',
+    'version': '19.0.1.10.0',
     'category': 'Human Resources',
     'summary': 'API for PMS: employees and time off',
     'author': 'Fingertipplus Technologies',
