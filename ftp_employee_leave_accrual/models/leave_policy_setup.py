@@ -181,6 +181,19 @@ def setup_leave_policy(env, company):
     return casual_plan, sick_plan
 
 
+def archive_standard_sick_type(env):
+    """Keep one sick type: archive Odoo's "Sick Time Off", "Sick Leave" is ours.
+
+    Requests already made on it keep their type; it just cannot be chosen for
+    new ones. HR can unarchive it from the time off types.
+    """
+    standard = env.ref('hr_holidays.leave_type_sick_time_off', raise_if_not_found=False)
+    ours = env['res.company'].search([]).ftp_sick_leave_type_id
+    if standard and standard.active and ours and standard not in ours:
+        _logger.info("Leave policy: archiving time off type %r", standard.name)
+        standard.active = False
+
+
 def _safe_ref(env, xmlid):
     record = env.ref(xmlid, raise_if_not_found=False)
     return record.id if record else None

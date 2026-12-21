@@ -55,6 +55,24 @@ class TestPmsApi(HttpCase):
         self.assertEqual(self.call('employee_upsert', employee_code='T1', name='Emp')['hr_status'], 'ready')
         self.call('employee_upsert', expect=409, employee_code='T2', name='X', work_email='emp.t1@example.com')
 
+    def test_employee_details(self):
+        employee = self.onboard()
+        self.env['hr.employee'].create({'name': 'Holder', 'l10n_in_pan': 'ZZZPZ9999Z'})
+        details = {
+            'job': 'PMS Job', 'job_title': 'PMS Title', 'mobile_phone': '+91 90000 00001', 'work_phone': '044 1', 'birthday': '1990-02-03',
+            'sex': 'female', 'marital': 'nonsense', 'private_email': 'p@example.com', 'private_country': 'IN', 'private_state': 'TN',
+            'pan': 'zzzpz9999z', 'uan': '1009 9999 9991', 'coach_code': 'M1', 'children': 2}
+        out = self.call('employee_upsert', employee_code='T1', name='Emp', department='PMS Other', details=details)
+        self.assertEqual(len(out['skipped']), 2, 'unknown marital status, PAN of somebody else')
+        self.assertEqual((employee.job_id.name, employee.job_title, employee.department_id.name), ('PMS Job', 'PMS Title', 'PMS Other'))
+        self.assertEqual((employee.mobile_phone, employee.work_phone, employee.private_email), ('+91 90000 00001', '044 1', 'p@example.com'))
+        self.assertEqual((employee.birthday, employee.sex, employee.children), (date(1990, 2, 3), 'female', 2))
+        self.assertEqual((employee.private_state_id.code, employee.l10n_in_uan, employee.coach_id.name), ('TN', '100999999991', 'Mgr'))
+        self.assertFalse(employee.l10n_in_pan)
+        # a change follows; an empty value erases nothing
+        self.call('employee_upsert', employee_code='T1', name='Emp', details={'job': 'pms job', 'mobile_phone': '2', 'private_email': ''})
+        self.assertEqual((employee.mobile_phone, employee.private_email, employee.job_id.name), ('2', 'p@example.com', 'PMS Job'))
+
     def test_lookup(self):
         employee = self.onboard()
         rows = [{'key': 1, 'email': 'EMP.T1@example.com '}, {'key': 2, 'code': 'T1'}, {'key': 3, 'name': ' emp', 'email': 'x@y.z'}, {'key': 4}]
@@ -63,6 +81,10 @@ class TestPmsApi(HttpCase):
         self.assertEqual(out[0]['erp_employee_id'], employee.id)
         self.call('employee_lookup', employees=[{'key': 1, 'code': 'T1', 'pms_employee_id': 4321}])
         self.assertEqual(employee.ft_pms_employee_id, 4321)
+        employee.ft_joining_date = False
+        for sent in ('2026-01-05', '2026-02-06'):  # only fills an empty date
+            self.call('employee_lookup', employees=[{'key': 1, 'code': 'T1', 'joining_date': sent}])
+            self.assertEqual(employee.ft_joining_date, date(2026, 1, 5))
         self.call('employee_upsert', employee_code='T1', name='Emp', pms_employee_id=4322)
         self.assertEqual(employee.ft_pms_employee_id, 4322)
 

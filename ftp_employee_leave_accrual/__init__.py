@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 from . import models
-from .models.leave_policy_setup import setup_leave_policy
+from .models.leave_policy_setup import archive_standard_sick_type, setup_leave_policy
 
 
 def post_init_hook(env):
@@ -13,3 +13,4 @@ def post_init_hook(env):
     """
     for company in env['res.company'].search([]):
         setup_leave_policy(env, company)
+    archive_standard_sick_type(env)

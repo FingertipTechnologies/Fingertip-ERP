@@ -1,5 +1,6 @@
 import base64
 import binascii
+import re
 from collections import defaultdict
 from datetime import datetime, timedelta
 
@@ -14,6 +15,19 @@ DOCUMENT_TYPES = {
 }
 DOCUMENT_MAX = 5
 DOCUMENT_MAX_BYTES = 10 * 1024 * 1024  # all together
+
+
+# Employee details PMS may send -> the ERP field. Payroll bank accounts are left out on purpose.
+EMPLOYEE_DETAILS = {
+    **{name: name for name in (
+        'job_title', 'mobile_phone', 'work_phone', 'legal_name', 'employee_type', 'birthday', 'place_of_birth', 'sex', 'marital',
+        'spouse_complete_name', 'spouse_birthdate', 'children', 'private_street', 'private_street2', 'private_city',
+        'private_zip', 'private_email', 'private_phone', 'emergency_contact', 'emergency_phone', 'identification_id',
+        'ssnid', 'passport_id', 'passport_expiration_date', 'permit_no', 'visa_no', 'visa_expire',
+        'work_permit_expiration_date', 'certificate', 'study_field', 'study_school', 'private_car_plate',
+        'distance_home_work', 'distance_home_work_unit')},
+    'pan': 'l10n_in_pan', 'uan': 'l10n_in_uan', 'aadhar': 'greythr_aadhar_number', 'father_name': 'greythr_father_name',
+}
 
 
 class PmsError(Exception):
@@ -76,6 +90,72 @@ class PmsApi(models.AbstractModel):
         return employee
 
     # -- employees ---------------------------------------------------------
+    def _named(self, model, name, company, create=True):
+        """The department / job / work location with this name, created when missing."""
+        Model = self.env[model].with_company(company)
+        pattern = name.replace('\\', '\\\\').replace('%', r'\%').replace('_', r'\_')
+        found = Model.search([('name', '=ilike', pattern), ('company_id', 'in', [company.id, False])], limit=1)
+        return found or (Model.create({'name': name, 'company_id': company.id}) if create else found)
+
+    def _employee_details(self, details, employee, company):
+        """(values, labels of what was not taken over). Empty values never
+        erase ERP data; a value the ERP cannot hold is skipped, so that it
+        does not block the rest of the employee."""
+        Employee = self.env['hr.employee'].with_context(active_test=False)
+        vals, skipped = {}, []
+        for key, name in EMPLOYEE_DETAILS.items():
+            value, field = details.get(key), Employee._fields.get(name)
+            if not value or not field:
+                continue
+            if field.type == 'date':
+                value = day(details, key)
+            elif field.type in ('integer', 'float'):
+                value = int(value)
+            else:
+                value = str(value).strip()
+            if key in ('uan', 'aadhar'):
+                value = re.sub(r'[\s-]', '', value)
+                valid = re.fullmatch(r'\d{12}', value)
+            elif key == 'pan':
+                value = value.upper()
+                valid = re.fullmatch(r'[A-Z]{5}\d{4}[A-Z]', value)
+            else:
+                valid = field.type != 'selection' or value in field.get_values(self.env)
+            if valid and key in ('uan', 'pan'):  # unique in the ERP
+                valid = not Employee.search_count([(name, '=', value), ('id', '!=', employee.id)], limit=1)
+            if valid:
+                vals[name] = value
+            else:
+                skipped.append(field.string)
+        for key, name in (('nationality', 'country_id'), ('country_of_birth', 'country_of_birth'),
+                          ('private_country', 'private_country_id')):
+            code = text(details, key, False)
+            country = code and self.env['res.country'].search([('code', '=', code)], limit=1)
+            if country:
+                vals[name] = country.id
+        state = text(details, 'private_state', False)
+        if state and vals.get('private_country_id'):
+            found = self.env['res.country.state'].search([
+                ('code', '=', state), ('country_id', '=', vals['private_country_id'])], limit=1)
+            if found:
+                vals['private_state_id'] = found.id
+        job = text(details, 'job', False)
+        if job:
+            vals['job_id'] = self._named('hr.job', job, company).id
+        location = text(details, 'work_location', False)
+        if location:
+            found = self._named('hr.work.location', location, company, create=False)
+            if found:
+                vals['work_location_id'] = found.id
+            else:
+                skipped.append(Employee._fields['work_location_id'].string)
+        coach = text(details, 'coach_code', False)
+        if coach:
+            found = Employee.search([('company_id', '=', company.id), ('registration_number', '=', coach)])
+            if len(found) == 1 and found != employee:
+                vals['coach_id'] = found.id
+        return vals, skipped
+
     def _employee_upsert(self, payload):
         company, code = self._company(payload), text(payload, 'employee_code')
         Employee = self.env['hr.employee'].with_company(company).with_context(active_test=False)
@@ -98,9 +178,7 @@ class PmsApi(models.AbstractModel):
             vals['ft_joining_date'] = joining
         department = text(payload, 'department', False)
         if department:
-            Department = self.env['hr.department'].with_company(company)
-            found = Department.search([('name', '=ilike', department), ('company_id', 'in', [company.id, False])], limit=1)
-            vals['department_id'] = (found or Department.create({'name': department, 'company_id': company.id})).id
+            vals['department_id'] = self._named('hr.department', department, company).id
         manager_missing = False
         manager_code = text(payload, 'manager_code', False)
         if manager_code:
@@ -108,17 +186,23 @@ class PmsApi(models.AbstractModel):
             if manager and manager != employee:
                 vals['parent_id'] = manager.id
             manager_missing = not manager
+        more, skipped = self._employee_details(payload.get('details') or {}, employee, company)
+        vals.update(more)
         if employee:
             employee.write({k: v for k, v in vals.items()
                             if (employee[k].id if employee._fields[k].relational else employee[k]) != v})
         else:
             employee = Employee.create({**vals, 'company_id': company.id})
-        return {'erp_employee_id': employee.id, 'manager_missing': manager_missing,
+        if vals.get('job_title'):
+            employee.flush_recordset()  # a new job first puts its own name as title
+            if employee.job_title != vals['job_title']:
+                employee.job_title = vals['job_title']
+        return {'erp_employee_id': employee.id, 'manager_missing': manager_missing, 'skipped': skipped,
                 'hr_status': 'ready' if employee.ft_pms_ready else 'pending_hr'}
 
     def _employee_lookup(self, payload):
-        """Existing employees' codes, by code or work email. Only their PMS
-        record ID is noted here. A matching name alone is only suggested: it may be somebody else."""
+        """Existing employees' codes, by code or work email. Their PMS
+        record ID is noted here, and the joining date where the ERP has none. A matching name alone is only suggested: it may be somebody else."""
         company = self._company(payload)
         employees = self.env['hr.employee'].search([('company_id', '=', company.id), ('registration_number', '!=', False)])
 
@@ -136,6 +220,9 @@ class PmsApi(models.AbstractModel):
                               hr_status='ready' if found.ft_pms_ready else 'pending_hr')
                 if row.get('pms_employee_id') and found.ft_pms_employee_id != int(row['pms_employee_id']):
                     found.ft_pms_employee_id = int(row['pms_employee_id'])
+                joining = day(row, 'joining_date', False)
+                if joining and not found.ft_joining_date:
+                    found.ft_joining_date = joining
             elif not code and name and len(by_name.get(name) or ()) == 1:
                 values['suggestion'] = by_name[name].registration_number
             result.append(values)

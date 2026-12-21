@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Employee Leave Accrual Policy',
-    'version': '19.0.1.2.0',
+    'version': '19.0.1.3.0',
     'category': 'Human Resources/Time Off',
     'summary': 'Monthly casual and sick leave accrual for confirmed employees',
     'author': 'Fingertip',

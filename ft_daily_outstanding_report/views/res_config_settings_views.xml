@@ -7,12 +7,15 @@
             <xpath expr="//app[@name='sale_management']" position="inside">
                 <block title="Outstanding Reports" name="daily_outstanding_reports">
                     <setting id="daily_outstanding_report" company_dependent="1"
-                             help="Email separate customer pro forma and invoice outstanding tables daily at 8:00 AM (Asia/Kolkata).">
+                             help="Email separate customer pro forma and invoice outstanding tables, the collection forecast and the collection history daily at 8:00 AM (Asia/Kolkata).">
                         <field name="daily_outstanding_enabled"/>
                         <div class="content-group" invisible="not daily_outstanding_enabled">
                             <label for="daily_outstanding_partner_ids"/>
                             <field name="daily_outstanding_partner_ids" widget="many2many_tags"
                                    required="daily_outstanding_enabled"
+                                   domain="[('email', '!=', False)]"/>
+                            <label for="daily_outstanding_cc_partner_ids"/>
+                            <field name="daily_outstanding_cc_partner_ids" widget="many2many_tags"
                                    domain="[('email', '!=', False)]"/>
                         </div>
                     </setting>

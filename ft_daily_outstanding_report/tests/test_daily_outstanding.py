@@ -33,31 +33,10 @@ class TestDailyOutstanding(TransactionCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]['total'], 300)
         self.assertEqual(rows[0]['outstanding'], 300)
-        journal = self.env['account.journal'].search(
-            [('company_id', '=', company.id), ('type', '=', 'bank')], limit=1)
-        # The database default receivable may be archived; post against an active one.
-        partner.with_company(company).property_account_receivable_id = self.env['account.account'].search(
-            [('account_type', '=', 'asset_receivable'), ('company_ids', 'in', company.id)], limit=1)
-        tomorrow = date.today() + timedelta(days=1)
-        payments = self.env['account.payment'].create([{
-            'partner_id': partner.id, 'company_id': company.id, 'journal_id': journal.id,
-            'payment_type': 'inbound', 'partner_type': 'customer',
-            'amount': amount, 'date': tomorrow + timedelta(days=days), 'memo': memo,
-        } for amount, days, memo in ((50, 0, 'Older <Memo>'), (70, 1, 'Newest memo'),
-                                     (90, 2, 'Unposted-memo'))])
-        payments[:2].action_post()
-        self.assertEqual(len(company._recent_payment_rows(limit=1)), 1)
-        rows = company._recent_payment_rows()
-        self.assertEqual([row['memo'] for row in rows[:2]], ['Newest memo', 'Older <Memo>'])
-        self.assertEqual(rows[0]['amount'], 70)
-        self.assertEqual(rows[0]['partner'], partner)
-        self.assertNotIn('Unposted-memo', [row['memo'] for row in rows])
         body = company._daily_outstanding_body(datetime(2026, 9, 23).date())
-        self.assertEqual(str(body).count('<table'), 3)
+        self.assertEqual(str(body).count('<table'), 4)
         self.assertIn('Report &lt;Customer&gt;', body)
-        self.assertIn('Older &lt;Memo&gt;', body)
-        self.assertIn(payments[1].name, body)
-        self.assertNotIn('Unposted-memo', body)
+        self.assertNotIn('Recent Payments', body)
         mail_domain = [('model', '=', 'res.company'), ('res_id', '=', company.id)]
         Mail = self.env['mail.mail']
         before = Mail.search_count(mail_domain)
@@ -84,7 +63,7 @@ class TestDailyOutstanding(TransactionCase):
             company._cron_daily_outstanding_report()
         self.assertEqual(Mail.search_count(mail_domain), before + 1)
 
-    def test_recent_receipts_include_bank_transactions(self):
+    def test_receipts_include_bank_transactions(self):
         company = self.env.company
         partner = self.env['res.partner'].create({'name': 'Bank Customer', 'email': 'bank@example.com'})
         partner.with_company(company).property_account_receivable_id = self.env['account.account'].search(
@@ -105,19 +84,12 @@ class TestDailyOutstanding(TransactionCase):
             'payment_type': 'inbound', 'partner_type': 'customer', 'amount': 70,
             'date': base + timedelta(days=2), 'memo': 'Registered payment'})
         payment.action_post()
-        rows = company._recent_receipt_rows()
-        found = [(row['source'], row['memo']) for row in rows]
-        self.assertIn(('bank', 'Pending bank credit'), found)
-        self.assertIn(('payment', 'Registered payment'), found)
-        self.assertNotIn(('bank', 'Supplier debit'), found)
-        self.assertEqual(found[0], ('payment', 'Registered payment'))     # newest first
-        self.assertEqual(rows[0]['partner_name'], 'Bank Customer')
-        self.assertEqual(len(company._recent_receipt_rows(limit=1)), 1)
-        body = company._daily_outstanding_body(date.today())
-        self.assertEqual(str(body).count('<table'), 3)
-        self.assertIn('Pending bank credit', body)
-        self.assertIn('<td>Bank</td>', body)
-        self.assertIn('<td>Payment</td>', body)
+
+        def amounts():
+            return sorted(amount for who, _date, amount in company._collection_receipts(
+                base, base + timedelta(days=5)) if who == partner)
+
+        self.assertEqual(amounts(), [70, 300])  # not the supplier debit
         if not hasattr(pending, 'set_line_bank_statement_line'):
             return  # matching a transaction needs the enterprise bank reconciliation
         # Matched to an invoice: still a bank receipt. The database default income
@@ -146,12 +118,7 @@ class TestDailyOutstanding(TransactionCase):
             suspense = interest.move_id.line_ids.filtered(
                 lambda line: line.account_id == journal.suspense_account_id)
             interest.set_account_bank_statement_line(suspense.id, income.id)
-        found = [(row['source'], row['memo']) for row in company._recent_receipt_rows()]
-        self.assertIn(('bank', 'Matched to invoice'), found)
-        self.assertNotIn(('bank', 'Matched to payment'), found)
-        self.assertEqual(found.count(('payment', 'Registered payment')), 1)
-        if income:
-            self.assertNotIn(('bank', 'Bank interest'), found)
+        self.assertEqual(amounts(), [70, 300, 400] if income and outstanding else amounts())
 
     def test_enable_through_settings(self):
         company = self.env.company
@@ -223,3 +190,67 @@ class TestDailyOutstanding(TransactionCase):
         self.assertIn('<td align="right">30</td>', body)
         self.assertIn('<td align="right">Not due</td>', body)
         self.assertIn('<td align="right">39</td>', body)
+
+    def test_collection_insights(self):
+        company = self.env.company
+        today = date(2031, 1, 8)  # a Wednesday, after all real data
+        parent = self.env['res.partner'].create({'name': 'Collection <Co>', 'is_company': True, 'website': 'https://example.com'})
+        contact = self.env['res.partner'].create({'name': 'Contact', 'parent_id': parent.id})
+        self.env['ft.sales.forecast'].create([{
+            'partner_id': partner.id, 'company_id': company.id, 'date': today + timedelta(days=days), 'amount': amount,
+        } for partner, days, amount in (
+            (parent, 0, 100), (contact, 0, 10), (contact, 29, 200), (parent, 30, 999),
+            (parent, -1, 5), (parent, -30, 6), (parent, -31, 999))])
+        forecast = company._collection_forecast(today)
+        self.assertEqual(len(forecast['columns']), 30)
+        self.assertEqual((forecast['columns'][0], forecast['columns'][29]), ('Day 1', 'Day 30'))
+        [(name, values)] = forecast['rows']
+        self.assertEqual((name, values[0], values[29], sum(values)), ('Collection <Co>', 110, 200, 310))
+
+        monday = today - timedelta(days=2)
+        receipts = [(parent, today, 1), (parent, monday, 2), (parent, monday - timedelta(days=1), 4),
+                    (parent, monday - timedelta(days=7), 8), (parent, monday - timedelta(weeks=11), 16),
+                    (self.env['res.partner'], today, 1000)]
+        with patch.object(type(company), '_collection_receipts', return_value=receipts) as fetch:
+            history = company._collection_history(today)
+        self.assertEqual(fetch.call_args.args, (monday - timedelta(weeks=11), today))
+        self.assertEqual(history['columns'], ['W%s' % n for n in range(1, 13)])
+        self.assertEqual(history['rows'], [
+            ('Unknown customer', [1000] + [0] * 11), ('Collection <Co>', [3, 12] + [0] * 9 + [16])])
+        body = company._collection_body({'forecast': forecast, 'history': history})
+        self.assertIn('Collection &lt;Co&gt;', body)
+        self.assertIn('Unknown customer', body)
+
+        # The receipts themselves: the payment and the open bank line, not the debit.
+        parent.with_company(company).property_account_receivable_id = self.env['account.account'].search(
+            [('account_type', '=', 'asset_receivable'), ('company_ids', 'in', company.id)], limit=1)
+        journal = self.env['account.journal'].search([('company_id', '=', company.id), ('type', '=', 'bank')], limit=1)
+        for amount in (300, -200):
+            self.env['account.bank.statement.line'].create({
+                'journal_id': journal.id, 'date': today, 'payment_ref': 'x', 'partner_id': contact.id, 'amount': amount})
+        payment = self.env['account.payment'].create({
+            'partner_id': parent.id, 'company_id': company.id, 'journal_id': journal.id, 'payment_type': 'inbound',
+            'partner_type': 'customer', 'amount': 70, 'date': monday})
+        self.assertEqual(company._collection_receipts(monday, today), [(parent, today, 300)])
+        payment.action_post()
+        self.assertCountEqual(company._collection_receipts(monday, today), [(parent, monday, 70), (parent, today, 300)])
+
+    def test_cc(self):
+        company = self.env.company
+        self.env['res.company'].search([]).daily_outstanding_enabled = False
+        to, cc, bad = self.env['res.partner'].create([
+            {'name': 'To', 'email': 'to@example.com'}, {'name': 'Cc', 'email': 'cc@example.com'}, {'name': 'Bad'}])
+        settings = self.env['res.config.settings'].create({
+            'company_id': company.id, 'daily_outstanding_enabled': True,
+            'daily_outstanding_partner_ids': [(6, 0, to.ids)], 'daily_outstanding_cc_partner_ids': [(6, 0, (to | cc).ids)]})
+        settings.set_values()
+        self.assertEqual(company.daily_outstanding_cc_partner_ids, to | cc)
+        with self.assertRaises(ValidationError), self.cr.savepoint():
+            company.daily_outstanding_cc_partner_ids = bad
+        company.daily_outstanding_last_date = False
+        with patch('odoo.fields.Datetime.now', return_value=datetime(2026, 9, 23, 2, 30)):
+            company._cron_daily_outstanding_report()
+        mail = self.env['mail.mail'].search(
+            [('model', '=', 'res.company'), ('res_id', '=', company.id)], order='id desc', limit=1)
+        self.assertEqual((mail.email_to, mail.email_cc), ('to@example.com', 'cc@example.com'))  # listed once
+        self.assertFalse(mail.attachment_ids)
