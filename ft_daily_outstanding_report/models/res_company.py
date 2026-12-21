@@ -6,18 +6,17 @@ import pytz
 from markupsafe import Markup
 
 from odoo import api, fields, models, _
-from odoo.exceptions import ValidationError
-from odoo.tools import email_normalize, format_amount
 
 _logger = logging.getLogger(__name__)
 
 INDIA_TZ = pytz.timezone('Asia/Kolkata')
+COLLECTION_RECIPIENTS = ('finance@fingertipplus.com', 'sunil@fingertipplus.com', 'shebin@fingertipplus.com')
 
 
 class ResCompany(models.Model):
     _inherit = 'res.company'
 
-    daily_outstanding_enabled = fields.Boolean(string='Daily Outstanding Report')
+    daily_outstanding_enabled = fields.Boolean(string='Daily Collection Insights')
     daily_outstanding_partner_ids = fields.Many2many(
         'res.partner', 'ft_outstanding_company_partner_rel', 'company_id', 'partner_id',
         string='Report Recipients',
@@ -26,21 +25,6 @@ class ResCompany(models.Model):
         'res.partner', 'ft_outstanding_company_cc_rel', 'company_id', 'partner_id',
         string='Report CC', help='Copy the daily outstanding report to these contacts.')
     daily_outstanding_last_date = fields.Date(copy=False, readonly=True)
-
-    @api.constrains('daily_outstanding_enabled', 'daily_outstanding_partner_ids',
-                    'daily_outstanding_cc_partner_ids')
-    def _check_daily_outstanding_recipient(self):
-        for company in self:
-            if not company.daily_outstanding_enabled:
-                continue
-            if not company.daily_outstanding_partner_ids:
-                raise ValidationError(_('Select at least one report recipient.'))
-            invalid = (company.daily_outstanding_partner_ids | company.daily_outstanding_cc_partner_ids).filtered(
-                lambda partner: not email_normalize(partner.email or ''))
-            if invalid:
-                raise ValidationError(_(
-                    'Enter one valid address in the Email field of these contacts: %(contacts)s',
-                    contacts=', '.join(invalid.mapped('display_name'))))
 
     @api.model
     def _india_date(self, value):
@@ -97,93 +81,41 @@ class ResCompany(models.Model):
 
     def _daily_outstanding_body(self, report_date):
         self.ensure_one()
-        sections = [
-            ('Pro Forma', self._outstanding_rows('sale.order',
-                [('state', 'in', ['draft', 'sent', 'sale'])], 'balance_amount',
-                ('date_order',))),
-            ('Invoices', self._outstanding_rows('account.move',
-                [('state', '=', 'posted'), ('move_type', '=', 'out_invoice'),
-                 ('amount_residual', '>', 0)], 'amount_residual',
-                ('invoice_date_due', 'invoice_date'))),
-        ]
-        body = Markup('<h2>Daily Outstanding Report</h2><p>%s — %s (India time)</p>') % (
-            self.name, str(report_date))
-        for title, rows in sections:
-            body += Markup('<h3>%s</h3><table border="1" cellpadding="8" '
-                           'cellspacing="0" style="border-collapse:collapse;width:100%%;table-layout:fixed">'
-                           '<tr><th style="width:37%%;text-align:left">Customer Name</th>'
-                           '<th style="width:22%%">Total Amount</th>'
-                           '<th style="width:22%%">Outstanding Amount</th>'
-                           '<th style="width:19%%">Aging (days)</th></tr>') % title
-            totals = defaultdict(lambda: [0.0, 0.0])
-            for row in rows:
-                currency = row['currency']
-                body += Markup('<tr><td style="overflow-wrap:anywhere;word-wrap:break-word">%s</td>'
-                               '<td align="right">%s</td>'
-                               '<td align="right">%s</td>'
-                               '<td align="right">%s</td></tr>') % (
-                    row['partner'].name,
-                    format_amount(self.env, row['total'], currency),
-                    format_amount(self.env, row['outstanding'], currency),
-                    self._aging_label(row['oldest'], report_date))
-                totals[currency][0] += row['total']
-                totals[currency][1] += row['outstanding']
-            for currency, amounts in totals.items():
-                body += Markup('<tr><th style="text-align:left">%s</th><th>%s</th><th>%s</th>'
-                               '<th></th></tr>') % (
-                    ('Total (%s)' % currency.name) if len(totals) > 1 else 'Total',
-                    format_amount(self.env, amounts[0], currency),
-                    format_amount(self.env, amounts[1], currency))
-            if not rows:
-                body += Markup('<tr><td colspan="4">No outstanding amounts.</td></tr>')
-            body += Markup('</table>')
-        body += self._collection_body(self._collection_insights(report_date))
-        return body + Markup('<p>Totals include only documents with a positive outstanding '
-                             'balance. Pro forma: Total / ProForma Balance; '
-                             'posted customer invoices: Total / Amount Due. '
-                             'Aging (days): days from the customer\'s oldest outstanding '
-                             'document to the report date, counted from the invoice due date '
-                             '(invoice date when there is none) and from the pro forma order '
-                             'date; "Not due" when nothing has fallen due yet.</p>')
+        return (Markup('<div style="font-family:Arial,sans-serif;color:#243247;width:100%%">'
+                       '<h2 style="color:#243e63">Collection Insights</h2>'
+                       '<p>%s — %s (India time)</p>') % (self.name, str(report_date))
+                + self._collection_body(self._collection_insights(report_date))
+                + Markup('<p style="font-size:12px;color:#596579">Forecast includes only pending entries '
+                         'for the next 30 days, including today. History includes receipts in the '
+                         'current week to the report date and the preceding 11 weeks. '
+                         'All amounts are in the company currency.</p></div>'))
 
     @api.model
-    def _cron_daily_outstanding_report(self):
+    def _cron_daily_outstanding_report(self, force=False):
         now = fields.Datetime.now().replace(tzinfo=pytz.UTC).astimezone(INDIA_TZ)
-        if now.hour < 8:
+        if not force and now.hour < 8:
             return
         for company in self.sudo().search([('daily_outstanding_enabled', '=', True)]):
             # Serialize manual and scheduled runs; mail and date commit together.
             self.env.cr.execute('SELECT id FROM res_company WHERE id = %s FOR UPDATE',
                                 [company.id])
             company.invalidate_recordset(['daily_outstanding_last_date'])
-            if company.daily_outstanding_last_date == now.date():
+            if not force and company.daily_outstanding_last_date == now.date():
                 continue
-            recipients = company.daily_outstanding_partner_ids
-            if not recipients or any(not email_normalize(p.email or '') for p in recipients):
-                _logger.warning('Daily outstanding report skipped: company %s has missing or invalid recipients', company.id)
-                continue
-            # One queued message for the company, with each address listed once.
-            addresses = list(dict.fromkeys(
-                email_normalize(recipient.email)
-                for recipient in recipients.sorted('id')
-            ))
-            copies = list(dict.fromkeys(
-                email_normalize(partner.email or '')
-                for partner in company.daily_outstanding_cc_partner_ids.sorted('id')
-            ))
-            copies = [address for address in copies if address and address not in addresses]
             report_company = company.with_company(company).with_context(
                 lang=company.partner_id.lang or 'en_US')
             self.env['mail.mail'].sudo().create({
                 # Allow authorized administrators to persist the sent status.
+                'ft_collection_report': True,
                 'model': 'res.company',
                 'res_id': company.id,
-                'subject': _('Daily Outstanding Report - %(company)s - %(date)s',
+                'subject': _('Collection Insights - %(company)s - %(date)s',
                              company=company.name, date=now.date()),
                 'body_html': report_company._daily_outstanding_body(now.date()),
                 'email_from': 'support@fingertipplus.com',
-                'email_to': ', '.join(addresses),
-                'email_cc': ', '.join(copies),
+                'email_to': ', '.join(COLLECTION_RECIPIENTS),
+                'email_cc': False,
+                'recipient_ids': [],
                 'auto_delete': False,
             })
             company.daily_outstanding_last_date = now.date()

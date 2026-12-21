@@ -1,4 +1,5 @@
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import UserError
 
 
 class AccountMove(models.Model):
@@ -28,3 +29,17 @@ class AccountMove(models.Model):
 
     def _ft_reminder_amount(self):
         return self.amount_residual
+
+    def _ft_check_invoice_email_dnd(self):
+        blocked = self.filtered(lambda move: move.move_type in ('out_invoice', 'out_refund')
+                                and move._ft_reminder_stopped())
+        if blocked:
+            raise UserError(_('Email blocked by DND for: %s. Clear DND on the invoice/customer to allow sending.',
+                              ', '.join(blocked.mapped('display_name'))))
+
+    def _notify_thread_by_email(self, message, recipients_data, **kwargs):
+        # Keep chatter/in-app notices, but do not email invoice messages under DND.
+        self.ensure_one()
+        if self.move_type in ('out_invoice', 'out_refund') and self._ft_reminder_stopped():
+            return False
+        return super()._notify_thread_by_email(message, recipients_data, **kwargs)

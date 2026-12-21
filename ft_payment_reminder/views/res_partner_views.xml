@@ -5,10 +5,12 @@
         <field name="model">res.partner</field>
         <field name="inherit_id" ref="account.view_partner_property_form"/>
         <field name="arch" type="xml">
-            <group name="sale" position="inside">
-                <field name="ft_stop_reminder" widget="radio" options="{'horizontal': true}"
+            <xpath expr="//span[@name='address_name']" position="before">
+                <field name="ft_dnd" widget="boolean_toggle" string="DND (Stop Invoice Emails)"
+                       help="On: no invoice/credit-note emails or automatic payment reminders are sent to this customer. Printing still works."
+                       invisible="not is_company and parent_id"
                        groups="account.group_account_invoice,account.group_account_readonly"/>
-            </group>
+            </xpath>
         </field>
     </record>
 </odoo>

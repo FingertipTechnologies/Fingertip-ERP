@@ -1,7 +1,6 @@
 from datetime import date, datetime, time, timedelta
 from unittest.mock import patch
 
-from odoo.exceptions import ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo.tools import email_split
 
@@ -15,9 +14,6 @@ class TestDailyOutstanding(TransactionCase):
             'name': 'Report <Customer>', 'email': 'report@example.com'})
         second = self.env['res.partner'].create({'name': 'Second', 'email': 'second@example.com'})
         duplicate = self.env['res.partner'].create({'name': 'Duplicate', 'email': partner.email})
-        with self.assertRaises(ValidationError), self.cr.savepoint():
-            company.write({'daily_outstanding_partner_ids': [(5, 0, 0)],
-                           'daily_outstanding_enabled': True})
         company.write({'daily_outstanding_partner_ids': [(6, 0, (partner | second | duplicate).ids)],
                        'daily_outstanding_enabled': True,
                        'daily_outstanding_last_date': False})
@@ -34,8 +30,9 @@ class TestDailyOutstanding(TransactionCase):
         self.assertEqual(rows[0]['total'], 300)
         self.assertEqual(rows[0]['outstanding'], 300)
         body = company._daily_outstanding_body(datetime(2026, 9, 23).date())
-        self.assertEqual(str(body).count('<table'), 4)
-        self.assertIn('Report &lt;Customer&gt;', body)
+        self.assertEqual(str(body).count('<table'), 3)
+        self.assertNotIn('<h3>Pro Forma', body)
+        self.assertNotIn('<h3>Invoices', body)
         self.assertNotIn('Recent Payments', body)
         mail_domain = [('model', '=', 'res.company'), ('res_id', '=', company.id)]
         Mail = self.env['mail.mail']
@@ -57,7 +54,7 @@ class TestDailyOutstanding(TransactionCase):
             'failure_type': False, 'failure_reason': False,
         })
         self.assertEqual(queued.state, 'sent')
-        self.assertEqual(email_split(queued.email_to), ['report@example.com', 'second@example.com'])
+        self.assertEqual(email_split(queued.email_to), ['finance@fingertipplus.com', 'sunil@fingertipplus.com', 'shebin@fingertipplus.com'])
         company.daily_outstanding_enabled = False
         with patch('odoo.fields.Datetime.now', return_value=datetime(2026, 9, 24, 2, 30)):
             company._cron_daily_outstanding_report()
@@ -133,7 +130,7 @@ class TestDailyOutstanding(TransactionCase):
         })
         settings.set_values()
         self.assertTrue(company.daily_outstanding_enabled)
-        self.assertEqual(company.daily_outstanding_partner_ids, partner)
+        self.assertFalse(company.daily_outstanding_partner_ids, 'Legacy recipient settings are not used')
 
     def test_aging_column(self):
         company = self.env.company
@@ -186,10 +183,9 @@ class TestDailyOutstanding(TransactionCase):
         self.assertEqual(company._aging_label(rows[0]['oldest'], report_date), '39')
         self.assertEqual(company._aging_label(False, report_date), '')
         body = str(company._daily_outstanding_body(report_date))
-        self.assertEqual(body.count('<th style="width:19%">Aging (days)</th>'), 2)  # Pro Forma and Invoices
-        self.assertIn('<td align="right">30</td>', body)
-        self.assertIn('<td align="right">Not due</td>', body)
-        self.assertIn('<td align="right">39</td>', body)
+        self.assertNotIn('Aging (days)', body)
+        self.assertNotIn('<h3>Pro Forma', body)
+        self.assertNotIn('<h3>Invoices', body)
 
     def test_collection_insights(self):
         company = self.env.company
@@ -201,6 +197,9 @@ class TestDailyOutstanding(TransactionCase):
         } for partner, days, amount in (
             (parent, 0, 100), (contact, 0, 10), (contact, 29, 200), (parent, 30, 999),
             (parent, -1, 5), (parent, -30, 6), (parent, -31, 999))])
+        self.env['ft.sales.forecast'].create({
+            'partner_id': parent.id, 'company_id': company.id, 'date': today,
+            'amount': 9000, 'state': 'cleared'})
         forecast = company._collection_forecast(today)
         self.assertEqual(len(forecast['columns']), 30)
         self.assertEqual((forecast['columns'][0], forecast['columns'][29]), ('Day 1', 'Day 30'))
@@ -214,7 +213,8 @@ class TestDailyOutstanding(TransactionCase):
         with patch.object(type(company), '_collection_receipts', return_value=receipts) as fetch:
             history = company._collection_history(today)
         self.assertEqual(fetch.call_args.args, (monday - timedelta(weeks=11), today))
-        self.assertEqual(history['columns'], ['W%s' % n for n in range(1, 13)])
+        self.assertEqual(len(history['columns']), 12)
+        self.assertEqual(history['columns'][0], 'W1')
         self.assertEqual(history['rows'], [
             ('Unknown customer', [1000] + [0] * 11), ('Collection <Co>', [3, 12] + [0] * 9 + [16])])
         body = company._collection_body({'forecast': forecast, 'history': history})
@@ -244,13 +244,25 @@ class TestDailyOutstanding(TransactionCase):
             'company_id': company.id, 'daily_outstanding_enabled': True,
             'daily_outstanding_partner_ids': [(6, 0, to.ids)], 'daily_outstanding_cc_partner_ids': [(6, 0, (to | cc).ids)]})
         settings.set_values()
-        self.assertEqual(company.daily_outstanding_cc_partner_ids, to | cc)
-        with self.assertRaises(ValidationError), self.cr.savepoint():
-            company.daily_outstanding_cc_partner_ids = bad
+        # Even legacy To/CC contacts must not receive collection insights.
+        company.write({'daily_outstanding_partner_ids': [(6, 0, to.ids)],
+                       'daily_outstanding_cc_partner_ids': [(6, 0, (cc | bad).ids)]})
         company.daily_outstanding_last_date = False
         with patch('odoo.fields.Datetime.now', return_value=datetime(2026, 9, 23, 2, 30)):
             company._cron_daily_outstanding_report()
         mail = self.env['mail.mail'].search(
             [('model', '=', 'res.company'), ('res_id', '=', company.id)], order='id desc', limit=1)
-        self.assertEqual((mail.email_to, mail.email_cc), ('to@example.com', 'cc@example.com'))  # listed once
+        self.assertEqual((mail.email_to, mail.email_cc), ('finance@fingertipplus.com, sunil@fingertipplus.com, shebin@fingertipplus.com', False))  # listed once
         self.assertFalse(mail.attachment_ids)
+
+    def test_delivery_enforces_recipients(self):
+        mail = self.env['mail.mail'].create({
+            'subject': 'Translated collection subject', 'ft_collection_report': True,
+            'email_to': 'other@example.com', 'email_cc': 'extra@example.com',
+            'recipient_ids': [(4, self.env.user.partner_id.id)]})
+        with patch(
+                'odoo.addons.mail.models.mail_mail.MailMail._send', return_value=True):
+            mail._send()
+        self.assertEqual(email_split(mail.email_to), [
+            'finance@fingertipplus.com', 'sunil@fingertipplus.com', 'shebin@fingertipplus.com'])
+        self.assertFalse(mail.email_cc or mail.recipient_ids)

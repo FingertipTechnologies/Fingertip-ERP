@@ -1,8 +1,8 @@
 {
     'name': 'Daily Outstanding Report',
-    'version': '19.0.1.4.0',
+    'version': '19.0.1.6.0',
     'category': 'Sales',
-    'summary': 'Daily email at 8 AM IST: customer outstanding, collection forecast and history',
+    'summary': 'Daily email at 8 AM IST: pending collection forecast and receipt history',
     'author': 'Fingertipplus Technologies',
     'license': 'AGPL-3',
     'depends': ['payment_status_in_sale', 'ft_sales_forecast'],

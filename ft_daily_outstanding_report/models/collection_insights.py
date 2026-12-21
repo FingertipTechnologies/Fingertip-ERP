@@ -27,7 +27,7 @@ class ResCompany(models.Model):
         """Sales > Forecast per customer, one column per day from report_date (Day 1)."""
         self.ensure_one()
         forecasts = self.env['ft.sales.forecast'].sudo().search([
-            ('company_id', '=', self.id), ('date', '>=', report_date),
+            ('company_id', '=', self.id), ('state', '=', 'pending'), ('date', '>=', report_date),
             ('date', '<', report_date + timedelta(days=FORECAST_DAYS))])
         amounts = defaultdict(lambda: [0.0] * FORECAST_DAYS)
         for forecast in forecasts:
@@ -62,35 +62,50 @@ class ResCompany(models.Model):
         return {'forecast': self._collection_forecast(report_date), 'history': self._collection_history(report_date)}
 
     def _collection_html(self, title, table, empty):
+        """Customer per row, one column per day/week (as before), styled and scrollable
+        so the wide matrix fits any screen or mail client."""
         def amount(value):
             return formatLang(self.env, value, digits=0) if value else ''
 
-        cell = 'padding:8px;white-space:nowrap'
-        html = Markup('<h3>%s</h3><div style="overflow-x:auto"><table border="1" cellspacing="0" '
-                      'style="border-collapse:collapse;width:100%%;font-size:14px">'
-                      '<tr><th style="padding:8px;min-width:220px;text-align:left">Customer Name</th>') % title
+        cell = 'padding:6px 8px;white-space:nowrap;text-align:right;border:1px solid #dce2ea'
+        head = 'padding:8px;white-space:nowrap;text-align:center;border:1px solid #1b3050'
+        html = Markup('<h3 style="color:#243e63;margin:24px 0 8px">%s</h3>'
+                      '<div style="width:100%%;max-width:100%%;overflow-x:auto">'
+                      '<table cellspacing="0" style="border-collapse:collapse;font-size:12px;width:100%%">'
+                      '<tr style="background:#243e63;color:#ffffff">'
+                      '<th style="%s;text-align:left;min-width:200px">Customer Name</th>') % (title, head)
         for name in table['columns']:
-            html += Markup('<th style="%s">%s</th>') % (cell, name)
-        html += Markup('<th style="%s">Total</th></tr>') % cell
-        for customer, values in table['rows']:
-            html += Markup('<tr><td style="padding:8px">%s</td>') % customer
+            html += Markup('<th style="%s">%s</th>') % (head, name)
+        html += Markup('<th style="%s">Total</th></tr>') % head
+        for index, (customer, values) in enumerate(table['rows']):
+            html += Markup('<tr style="background:%s"><td style="%s;text-align:left">%s</td>') % (
+                '#f4f7fb' if index % 2 else '#ffffff', cell, customer)
             for value in values:
-                html += Markup('<td align="right" style="%s">%s</td>') % (cell, amount(value))
-            html += Markup('<th align="right" style="%s">%s</th></tr>') % (cell, amount(sum(values)))
+                html += Markup('<td style="%s">%s</td>') % (cell, amount(value))
+            html += Markup('<td style="%s;font-weight:bold">%s</td></tr>') % (cell, amount(sum(values)))
         if table['rows']:
             totals = [sum(column) for column in zip(*(values for _customer, values in table['rows']))]
-            html += Markup('<tr><th style="padding:8px;text-align:left">Total</th>')
+            html += Markup('<tr style="background:#e4edf8;font-weight:bold">'
+                           '<td style="%s;text-align:left">Total</td>') % cell
             for value in totals + [sum(totals)]:
-                html += Markup('<th align="right" style="%s">%s</th>') % (cell, amount(value))
+                html += Markup('<td style="%s">%s</td>') % (cell, amount(value))
             html += Markup('</tr>')
         else:
-            html += Markup('<tr><td colspan="%s" style="padding:8px">%s</td></tr>') % (len(table['columns']) + 2, empty)
+            html += Markup('<tr><td colspan="%s" style="%s;text-align:left">%s</td></tr>') % (
+                len(table['columns']) + 2, cell, empty)
         return html + Markup('</table></div>')
 
     def _collection_body(self, insights):
         currency = self.currency_id.name
-        return self._collection_html(
-            'Collection Forecast - next %s days (%s)' % (FORECAST_DAYS, currency),
-            insights['forecast'], 'No forecast for these days.') + self._collection_html(
-            'Collection History - past %s weeks (%s)' % (HISTORY_WEEKS, currency),
+        forecast_total = sum(sum(values) for _customer, values in insights['forecast']['rows'])
+        history_total = sum(sum(values) for _customer, values in insights['history']['rows'])
+        summary = Markup('<table cellpadding="12" cellspacing="0" width="100%%" style="background:#eaf1fa">'
+                         '<tr><td>Pending forecast · 30 days<br/><b>%s %s</b></td>'
+                         '<td>Receipts · 12 weeks<br/><b>%s %s</b></td></tr></table>') % (
+            currency, formatLang(self.env, forecast_total, digits=self.currency_id.decimal_places),
+            currency, formatLang(self.env, history_total, digits=self.currency_id.decimal_places))
+        return summary + self._collection_html(
+            'Collection Forecast — next %s days (%s)' % (FORECAST_DAYS, currency),
+            insights['forecast'], 'No pending forecast for these days.') + self._collection_html(
+            'Collection History — past %s weeks (%s)' % (HISTORY_WEEKS, currency),
             insights['history'], 'No receipts in these weeks.')

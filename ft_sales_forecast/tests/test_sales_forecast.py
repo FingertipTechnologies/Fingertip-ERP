@@ -72,6 +72,20 @@ class TestSalesForecast(TransactionCase):
         with mute_logger('odoo.sql_db'), self.assertRaises(IntegrityError), self.env.cr.savepoint():
             self.Forecast.create({'partner_id': self.partner.id, 'date': '2026-11-06', 'amount': 0})
 
+    @freeze_time('2026-11-06')
+    def test_pending_and_cleared(self):
+        first, second = self._create('2026-11-06', '2026-11-07')
+        self.assertEqual((first.state, first.cleared_date), ('pending', False))
+        first.action_mark_cleared()
+        self.assertEqual((first.state, first.cleared_date), ('cleared', date(2026, 11, 6)))
+        self.assertEqual(self._matching('filter_pending'), [second.date])
+        self.assertEqual(self._matching('filter_cleared'), [first.date])
+        with freeze_time('2026-11-09'):
+            (first + second).action_mark_cleared()
+        self.assertEqual((first.cleared_date, second.cleared_date), (date(2026, 11, 6), date(2026, 11, 9)))
+        first.action_mark_pending()
+        self.assertEqual((first.state, first.cleared_date), ('pending', False))
+
     def test_only_sales_users_have_access(self):
         forecast = self._create('2026-11-06')
         salesman = new_test_user(self.env, 'forecast_salesman', groups='sales_team.group_sale_salesman')

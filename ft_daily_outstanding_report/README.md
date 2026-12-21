@@ -82,3 +82,7 @@ its GROUP BY query. This repair did not change message contents or delivery stat
 Version 19.0.1.1.3 queues one message with all distinct recipient email addresses in
 To. Recipients can see the other To addresses. The report is rendered once using
 the company contact’s language (English fallback).
+
+## Collection-only email (19.0.1.5.0)
+
+The email contains pending forecasts for 30 days and receipts for 12 weeks, with dated three-column tables and subtotals. Pro forma/invoice outstanding sections are removed. Delivery is restricted to finance@fingertipplus.com, sunil@fingertipplus.com and shebin@fingertipplus.com; old To/CC settings are ignored. The existing forecast Pending/Cleared changes must be deployed with this version. Upgrade cancels old queued reports containing the removed sections; the next scheduled run rebuilds them.

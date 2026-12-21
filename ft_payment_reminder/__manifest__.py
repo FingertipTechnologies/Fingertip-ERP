@@ -1,6 +1,6 @@
 {
     'name': 'Payment Reminders',
-    'version': '19.0.1.1.0',
+    'version': '19.0.1.2.0',
     'category': 'Accounting',
     'summary': 'Daily email reminders for unpaid invoices and pro formas',
     'description': """
@@ -10,7 +10,9 @@ confirmed sales order (pro forma) is paid:
 * 3 days and 1 day before the due date (a Sunday moves to Saturday);
 * every alternate day after the due date (day 1, 3, 5 ...), Sundays skipped.
 
-Stop Reminder (Yes/No) on the invoice, the sales order and the customer.
+DND / Stop Invoice Emails (Yes/No) on the customer and invoice blocks manual
+and automatic invoice emails, including queued messages. Automatic pro forma
+reminders also respect the customer Stop Reminder setting.
 
 Every attempt, sent or failed, is kept in Accounting > Customers > Reminder Log.
 """,

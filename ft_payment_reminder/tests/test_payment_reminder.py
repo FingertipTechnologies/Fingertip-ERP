@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta
 from unittest.mock import patch
 
 from odoo.tests import TransactionCase, tagged
+from odoo.exceptions import UserError
 from odoo.tools import mute_logger
 
 from odoo.addons.ft_payment_reminder.models.payment_reminder_mixin import (
@@ -199,3 +200,37 @@ class TestPaymentReminder(TransactionCase):
                               ('sale.action_report_pro_forma_invoice', order)):
             html = Report._render_qweb_html(xmlid, record.ids)[0]
             self.assertEqual(html.count(wording), 1, xmlid)
+
+    def test_customer_dnd_blocks_manual_and_queued_invoice_mail(self):
+        partner = self._customer()
+        move = self._invoice(partner, date.today() + timedelta(days=300))
+        queued = self.env['mail.mail'].create({
+            'model': 'account.move', 'res_id': move.id, 'subject': 'Queued before DND',
+            'email_to': partner.email})
+        partner.ft_stop_reminder = 'yes'
+        with self.assertRaisesRegex(UserError, 'DND'):
+            self.env['account.move.send']._send_mail(move, False)
+        self.assertTrue(move._ft_reminder_stopped())
+        with patch('odoo.addons.mail.models.mail_mail.MailMail.send') as smtp:
+            queued.send()
+            smtp.assert_not_called()
+        self.assertEqual(queued.state, 'cancel')
+        self.assertIn('DND', queued.failure_reason)
+        self.assertFalse(move._notify_thread_by_email(self.env['mail.message'], []))
+        # Changing DND back does not automatically resend cancelled mail.
+        partner.ft_stop_reminder = 'no'
+        move._ft_check_invoice_email_dnd()
+        self.assertEqual(queued.state, 'cancel')
+        move.ft_stop_reminder = 'yes'
+        with self.assertRaisesRegex(UserError, 'DND'):
+            move._ft_check_invoice_email_dnd()
+
+    def test_dnd_inherited_from_commercial_customer(self):
+        parent = self._customer(is_company=True, ft_stop_reminder='yes')
+        child = self.env['res.partner'].create({
+            'name': 'Billing contact', 'parent_id': parent.id, 'email': 'billing@example.com'})
+        move = self._invoice(child, date.today() + timedelta(days=301))
+        with self.assertRaisesRegex(UserError, 'DND'):
+            move._ft_check_invoice_email_dnd()
+        allowed = self._invoice(self._customer(), date.today() + timedelta(days=301))
+        allowed._ft_check_invoice_email_dnd()
