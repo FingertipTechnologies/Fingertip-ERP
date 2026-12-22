@@ -4,11 +4,18 @@
         <field name="name">ft.sales.forecast.view.list</field>
         <field name="model">ft.sales.forecast</field>
         <field name="arch" type="xml">
-            <list string="Forecast">
+            <list string="Forecast" multi_edit="1" decoration-muted="state == 'cleared'">
+                <header>
+                    <button name="action_mark_cleared" type="object" string="Mark Cleared" class="btn-primary"/>
+                    <button name="action_mark_pending" type="object" string="Mark Pending"/>
+                </header>
                 <field name="date"/>
                 <field name="partner_id"/>
                 <field name="currency_id" column_invisible="1"/>
                 <field name="amount" sum="Total"/>
+                <field name="state" widget="badge" decoration-warning="state == 'pending'"
+                       decoration-success="state == 'cleared'"/>
+                <field name="cleared_date" optional="show" readonly="state != 'cleared'"/>
                 <field name="description" optional="show"/>
             </list>
         </field>
@@ -19,6 +26,13 @@
         <field name="model">ft.sales.forecast</field>
         <field name="arch" type="xml">
             <form string="Forecast">
+                <header>
+                    <button name="action_mark_cleared" type="object" string="Mark Cleared"
+                            class="btn-primary" invisible="state == 'cleared'"/>
+                    <button name="action_mark_pending" type="object" string="Mark Pending"
+                            invisible="state == 'pending'"/>
+                    <field name="state" widget="statusbar"/>
+                </header>
                 <sheet>
                     <group>
                         <group>
@@ -29,6 +43,7 @@
                             <field name="currency_id" invisible="1"/>
                             <field name="company_id" invisible="1"/>
                             <field name="amount"/>
+                            <field name="cleared_date" invisible="state != 'cleared'"/>
                         </group>
                     </group>
                     <separator string="Description"/>
@@ -45,6 +60,7 @@
         <field name="arch" type="xml">
             <graph string="Forecast" type="bar">
                 <field name="date" interval="month"/>
+                <field name="state"/>
                 <field name="amount" type="measure"/>
             </graph>
         </field>
@@ -60,6 +76,9 @@
             <search string="Forecast">
                 <field name="partner_id"/>
                 <field name="description"/>
+                <filter name="filter_pending" string="Pending" domain="[('state', '=', 'pending')]"/>
+                <filter name="filter_cleared" string="Cleared" domain="[('state', '=', 'cleared')]"/>
+                <separator/>
                 <filter name="filter_this_month" string="This Month"
                         domain="[('date', '&gt;=', 'today =1d'), ('date', '&lt;', 'today =1d +1m')]"/>
                 <filter name="filter_next_month" string="Next Month"
@@ -73,6 +92,7 @@
                 <filter name="filter_past" string="Past"
                         domain="[('date', '&lt;', 'today')]"/>
                 <separator/>
+                <filter name="group_by_state" string="Payment Status" context="{'group_by': 'state'}"/>
                 <filter name="group_by_partner" string="Customer" context="{'group_by': 'partner_id'}"/>
                 <!-- Odoo shows a date group as a Year / Quarter / Month / Week / Day submenu -->
                 <filter name="group_by_date" string="Date" context="{'group_by': 'date:month'}"/>
@@ -85,6 +105,7 @@
         <field name="res_model">ft.sales.forecast</field>
         <field name="view_mode">list,graph,form</field>
         <field name="search_view_id" ref="ft_sales_forecast_view_search"/>
+        <field name="context">{'search_default_filter_pending': 1}</field>
         <field name="help" type="html">
             <p class="o_view_nocontent_smiling_face">Add your first forecast</p>
             <p>Record the amount you expect from a customer and when you expect it.</p>
