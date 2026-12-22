@@ -52,6 +52,8 @@ class PmsApi(models.AbstractModel):
             'leave_decide': self._leave_decide,
             'leave_status': self._leave_status,
             'leave_history': self._leave_history,
+            'payslip_list': self._payslip_list,
+            'payslip_pdf': self._payslip_pdf,
         }
 
     def _company(self, payload):
@@ -352,3 +354,22 @@ class PmsApi(models.AbstractModel):
     def _leave_status(self, payload):
         refs = payload['refs'][:500]
         return {'leaves': [self._leave_values(leave) for leave in self.env['hr.leave'].search([('ft_pms_ref', 'in', refs)])]}
+
+    # -- payslips: released ones only, for the employee themself -----------
+    def _payslips(self, employee):
+        return self.env['hr.payslip'].with_company(employee.company_id).search([
+            ('employee_id', '=', employee.id), ('company_id', '=', employee.company_id.id),
+            ('ft_pms_released', '=', True), ('state', 'in', ('validated', 'paid'))], order='date_from desc, id desc')
+
+    def _payslip_list(self, payload):
+        return {'payslips': [{
+            'id': slip.id, 'name': slip.name, 'date_from': slip.date_from, 'date_to': slip.date_to,
+        } for slip in self._payslips(self._employee(payload))]}
+
+    def _payslip_pdf(self, payload):
+        slip = self._payslips(self._employee(payload)).filtered(lambda s: s.id == int(payload['payslip_id']))
+        if not slip:
+            raise PmsError('This payslip is not available.', 'not_found', 404)
+        report = next(iter(slip._get_pdf_reports()))
+        return self.env['ir.actions.report'].with_context(
+            lang=slip.employee_id.lang or self.env.lang)._render_qweb_pdf(report, slip.id)[0]

@@ -1,6 +1,7 @@
 import base64
 import json
 from datetime import date, datetime, timedelta
+from unittest.mock import patch
 
 from odoo.exceptions import UserError
 from odoo.tests import HttpCase, new_test_user, tagged
@@ -174,3 +175,22 @@ class TestPmsApi(HttpCase):
         holidays = self.call('leave_info', employee_code='T1')['holidays']
         self.assertEqual([(h['name'], h['date_from'], h['date_to']) for h in holidays],
                          [('Wrong zone', f'{year}-11-10', f'{year}-11-10'), ('Christmas', f'{year}-12-25', f'{year}-12-25'), ('Next year', f'{year + 1}-01-26', f'{year + 1}-01-26')])
+
+    def test_payslip(self):
+        employee = self.onboard()
+        manager = employee.parent_id
+        slip = self.env['hr.payslip'].create({'name': 'Dec', 'employee_id': employee.id,
+                                              'date_from': date(2026, 11, 1), 'date_to': date(2026, 11, 30)})
+        with self.assertRaises(UserError):
+            slip.action_ft_release()
+        slip.state = 'validated'
+        self.assertFalse(self.call('payslip_list', employee_code='T1')['payslips'])
+        slip.action_ft_release()
+        self.assertEqual(len(self.call('payslip_list', employee_code='T1')['payslips']), 1)
+        self.assertFalse(self.call('payslip_list', employee_code='M1')['payslips'])
+        self.call('payslip_pdf', expect=404, employee_code=manager.registration_number, payslip_id=slip.id)
+        with patch.object(self.env.registry['ir.actions.report'], '_render_qweb_pdf', lambda *a, **k: (b'%PDF-x', 'pdf')):
+            self.assertEqual(self.call('payslip_pdf', employee_code='T1', payslip_id=slip.id), b'%PDF-x')
+        slip.state = 'draft'
+        self.call('payslip_pdf', expect=404, employee_code='T1', payslip_id=slip.id)
+        self.assertFalse(slip.ft_pms_released)
