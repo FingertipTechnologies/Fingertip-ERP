@@ -86,7 +86,7 @@ class TestDailyOutstanding(TransactionCase):
             return sorted(amount for who, _date, amount in company._collection_receipts(
                 base, base + timedelta(days=5)) if who == partner)
 
-        self.assertEqual(amounts(), [70, 300])  # not the supplier debit
+        self.assertEqual(amounts(), [300])  # not the supplier debit, nor a payment without bank receipt
         if not hasattr(pending, 'set_line_bank_statement_line'):
             return  # matching a transaction needs the enterprise bank reconciliation
         # Matched to an invoice: still a bank receipt. The database default income
@@ -102,7 +102,7 @@ class TestDailyOutstanding(TransactionCase):
         matched.set_line_bank_statement_line(invoice.line_ids.filtered(
             lambda line: line.account_id.account_type == 'asset_receivable').ids)
         self.assertTrue(matched.is_reconciled)
-        # Matched to the registered payment: listed once, as the payment.
+        # Matched to the registered payment: listed once, as the bank receipt.
         outstanding = payment.move_id.line_ids.filtered(
             lambda line: line.account_id == payment.outstanding_account_id)
         if outstanding:
@@ -233,7 +233,7 @@ class TestDailyOutstanding(TransactionCase):
             'partner_type': 'customer', 'amount': 70, 'date': monday})
         self.assertEqual(company._collection_receipts(monday, today), [(parent, today, 300)])
         payment.action_post()
-        self.assertCountEqual(company._collection_receipts(monday, today), [(parent, monday, 70), (parent, today, 300)])
+        self.assertEqual(company._collection_receipts(monday, today), [(parent, today, 300)], 'no bank receipt yet')
 
     def test_cc(self):
         company = self.env.company

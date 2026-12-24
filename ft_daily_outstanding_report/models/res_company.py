@@ -72,12 +72,21 @@ class ResCompany(models.Model):
                         item[0][0].id, item[0][1].id))]
 
     @api.model
+    def _bank_line_payment_partials(self, line):
+        """Matchings of a bank transaction with registered customer payments."""
+        return line.move_id.line_ids.matched_debit_ids.filtered(
+            lambda partial: partial.debit_move_id.payment_id.partner_type == 'customer'
+            and partial.debit_move_id.payment_id.payment_type == 'inbound')
+
+    @api.model
     def _bank_line_is_customer_receipt(self, line):
-        """True for money in that is booked to a receivable or still unreconciled."""
+        """True for money in that is booked to a receivable, matched to a registered
+        customer payment or still unreconciled."""
         journal = line.journal_id
         accounts = line.move_id.line_ids.account_id - journal.default_account_id
         return journal.suspense_account_id in accounts or any(
-            account.account_type == 'asset_receivable' for account in accounts)
+            account.account_type == 'asset_receivable' for account in accounts
+        ) or bool(self._bank_line_payment_partials(line))
 
     def _daily_outstanding_body(self, report_date):
         self.ensure_one()
@@ -86,7 +95,7 @@ class ResCompany(models.Model):
                        '<p>%s — %s (India time)</p>') % (self.name, str(report_date))
                 + self._collection_body(self._collection_insights(report_date))
                 + Markup('<p style="font-size:12px;color:#596579">Forecast includes only pending entries '
-                         'for the next 30 days, including today. History includes receipts in the '
+                         'for the next 30 days, including today. History includes bank receipts, by bank date, in the '
                          'current week to the report date and the preceding 11 weeks. '
                          'All amounts are in the company currency.</p></div>'))
 

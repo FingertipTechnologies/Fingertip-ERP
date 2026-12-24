@@ -1,6 +1,6 @@
 {
     "name": "Custom Invoice Report",
-    "version": "19.0.1.1.0",
+    "version": "19.0.1.2.0",
     "category": "Accounting",
     "summary": "Custom PDF Invoice for account.move",
     "depends": ["account", "sale", "l10n_in", "l10n_in_sale"],

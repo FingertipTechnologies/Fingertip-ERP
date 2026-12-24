@@ -35,19 +35,26 @@ class ResCompany(models.Model):
         return self._collection_table(['Day %s' % number for number in range(1, FORECAST_DAYS + 1)], amounts)
 
     def _collection_receipts(self, date_from, date_to):
-        """(partner, date, amount) of every customer receipt: registered payments and
-        incoming bank transactions. One matched to a payment counts once, as the payment."""
+        """(partner, bank date, amount) of the customer money received in the bank.
+        Registered payments are not counted themselves: only their bank receipt is."""
         self.ensure_one()
-        dates = [('company_id', '=', self.id), ('date', '>=', date_from), ('date', '<=', date_to)]
-        payments = self.env['account.payment'].sudo().with_company(self).search(dates + [
-            ('partner_type', '=', 'customer'), ('payment_type', '=', 'inbound'),
-            ('state', 'in', ['in_process', 'paid'])])
-        lines = self.env['account.bank.statement.line'].sudo().with_company(self).search(dates + [
-            ('amount', '>', 0), ('state', '=', 'posted')]).filtered(self._bank_line_is_customer_receipt)
-        return [(record.partner_id.commercial_partner_id, record.date,
-                 (record.currency_id or self.currency_id)._convert(
-                     record.amount, self.currency_id, self, record.date))
-                for records in (payments, lines) for record in records]
+        lines = self.env['account.bank.statement.line'].sudo().with_company(self).search([
+            ('company_id', '=', self.id), ('date', '>=', date_from), ('date', '<=', date_to),
+            ('amount', '>', 0), ('state', '=', 'posted')])
+        receipts = []
+        for line in lines.filtered(self._bank_line_is_customer_receipt):
+            amount = (line.currency_id or self.currency_id)._convert(
+                line.amount, self.currency_id, self, line.date)
+            partner = line.partner_id.commercial_partner_id
+            if not partner:
+                # Take the customer(s) from the payments matched to the receipt.
+                for partial in self._bank_line_payment_partials(line):
+                    payer = partial.debit_move_id.payment_id.partner_id.commercial_partner_id
+                    receipts.append((payer, line.date, partial.amount))
+                    amount -= partial.amount
+            if self.currency_id.compare_amounts(amount, 0) > 0:
+                receipts.append((partner, line.date, amount))
+        return receipts
 
     def _collection_history(self, report_date):
         """Receipts per customer and week (Monday to Sunday); W1 is the current week."""

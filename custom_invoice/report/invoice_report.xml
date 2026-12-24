@@ -110,8 +110,11 @@
                                 </t>
                             </td>
                             <td>
-                                <strong>Payment Terms:</strong> <span t-esc="o.invoice_payment_term_id.name or 'N/A'"/>
+                                <!-- The terms' note already reads "Payment Terms - ...": print it alone. -->
                                 <div t-if="o.invoice_payment_term_id.note" t-field="o.invoice_payment_term_id.note"/>
+                                <t t-else="">
+                                    <strong>Payment Terms:</strong> <span t-esc="o.invoice_payment_term_id.name or 'N/A'"/>
+                                </t>
                             </td>
                         </tr>
 

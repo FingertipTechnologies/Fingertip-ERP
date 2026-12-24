@@ -3,8 +3,8 @@
      pro forma, so the wording always belongs to the terms that set the due date. -->
 <odoo noupdate="1">
     <record id="payment_term_5_days" model="account.payment.term">
-        <field name="name">5 Days</field>
-        <field name="note" type="html"><p>Please clear payment within five days of the invoice/proforma date.</p></field>
+        <field name="name">5 days from the date of invoice</field>
+        <field name="note" type="html"><p>Payment Terms - 5 days from the date of invoice.</p></field>
         <field name="line_ids" eval="[(5, 0, 0), (0, 0, {'value': 'percent', 'value_amount': 100.0, 'delay_type': 'days_after', 'nb_days': 5})]"/>
     </record>
 </odoo>

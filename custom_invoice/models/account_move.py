@@ -65,13 +65,13 @@ class AccountMove(models.Model):
 
     @api.depends('partner_id')
     def _compute_invoice_payment_term_id(self):
-        """Draft customer invoices without any payment terms get '5 Days'."""
+        """Every draft customer invoice / pro forma gets the 5-day terms,
+        whatever the customer's own terms; it can still be changed by hand."""
         super()._compute_invoice_payment_term_id()
         term = self.env.ref('custom_invoice.payment_term_5_days', raise_if_not_found=False)
         if term and term.active:
             self.filtered(
                 lambda m: m.move_type == 'out_invoice' and m.state == 'draft'
-                and not m.invoice_payment_term_id
             ).invoice_payment_term_id = term
 
     @api.depends('company_id')

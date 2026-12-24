@@ -36,12 +36,13 @@ class SaleOrder(models.Model):
 
     @api.depends('partner_id')
     def _compute_payment_term_id(self):
-        """Quotations of customers without payment terms get '5 Days'."""
+        """Every quotation gets the 5-day terms (passed on to its invoices),
+        whatever the customer's own terms; it can still be changed by hand."""
         super()._compute_payment_term_id()
         term = self.env.ref('custom_invoice.payment_term_5_days', raise_if_not_found=False)
         if term and term.active:
             self.filtered(
-                lambda o: o.state in ('draft', 'sent') and not o.payment_term_id
+                lambda o: o.state in ('draft', 'sent')
             ).payment_term_id = term
 
     @api.depends('order_line.price_subtotal', 'currency_id', 'company_id',
