@@ -412,3 +412,97 @@ class TestLeaveAccrual(TransactionCase):
         with freeze_time('2026-12-19'):
             self.env['hr.employee']._cron_ensure_leave_allocations()
         self.assertEqual(self._days(rahul), (0.0, 0.0))
+
+    # ------------------------------------------------------------------
+    # Allocations made before the rule are brought up to it on upgrade
+    # ------------------------------------------------------------------
+    def _made_before_the_rule(self, employee, eligible_from, typed=(0.0, 0.0)):
+        """Reshape the allocations as 19.0.1.3.0 made them: from the day itself."""
+        for allocation in self._allocations(employee):
+            days = typed[0] if allocation.accrual_plan_id == self.casual_plan else typed[1]
+            vals = {'date_from': eligible_from, 'ftp_eligible_from': False,
+                    'ftp_first_month_granted': False, 'number_of_days': days}
+            if allocation.lastcall == allocation.date_from:
+                # Already started: Odoo set lastcall to the start. One made
+                # ahead keeps the day it was created, as Odoo leaves it.
+                vals.update(lastcall=eligible_from, actual_lastcall=eligible_from)
+            allocation.write(vals)
+
+    def _fix(self, day):
+        with freeze_time(day):
+            return self.env['hr.leave.allocation']._ftp_fix_existing_first_months()
+
+    def _confirmed_on_8_december(self, name, typed=(0.0, 0.0)):
+        employee = self._on_probation(name, date(2026, 6, 8), date(2026, 12, 8))
+        with freeze_time('2026-12-18'):
+            employee.contract_type_id = self.confirmed
+        self._made_before_the_rule(employee, date(2026, 12, 8), typed)
+        return employee
+
+    def test_31_existing_cut_month_is_fixed_before_the_1st(self):
+        """Siddaling's existing allocation, fixed on 28 Dec: same as a new one."""
+        siddaling = self._confirmed_on_8_december('Siddaling')
+        self.assertEqual(len(self._fix('2026-12-28')), 2)
+        allocations = self._allocations(siddaling)
+        self.assertEqual(set(allocations.mapped('date_from')), {date(2026, 12, 1)})
+        self.assertEqual(set(allocations.mapped('ftp_eligible_from')), {date(2026, 12, 8)})
+        self.assertEqual(self._days(siddaling), (1.0, 0.5))
+        self.assertFalse(self._fix('2026-12-29'), "a second run finds nothing")
+        self.assertEqual(self._days(siddaling), (1.0, 0.5))
+        self._accrue(siddaling, date(2027, 1, 1))
+        self.assertEqual(self._days(siddaling), (2.0, 1.0), "December in full, not 0.77")
+        self._accrue(siddaling, date(2027, 2, 1))
+        self.assertEqual(self._days(siddaling), (3.0, 1.5))
+
+    def test_32_days_typed_by_hand_are_not_given_twice(self):
+        """HR already typed 1 and 0.5: the fix adds nothing, 1 January still whole."""
+        alex = self._confirmed_on_8_december('Alex', typed=(1.0, 0.5))
+        self._fix('2026-12-28')
+        self.assertEqual(self._days(alex), (1.0, 0.5))
+        self._accrue(alex, date(2027, 1, 1))
+        self.assertEqual(self._days(alex), (2.0, 1.0))
+
+    def test_33_fixed_after_the_1st(self):
+        """Production upgraded after 1 Jan: Odoo already gave the cut month."""
+        siddaling = self._confirmed_on_8_december('Siddaling')
+        self._accrue(siddaling, date(2027, 1, 1))
+        casual, sick = self._days(siddaling)
+        self.assertTrue(0 < casual < 1 and 0 < sick < 0.5, "the old cut-down month")
+        self._fix('2027-01-05')
+        self.assertEqual(self._days(siddaling), (2.0, 1.0))
+        self._accrue(siddaling, date(2027, 2, 1))
+        self.assertEqual(self._days(siddaling), (3.0, 1.5))
+
+    def test_34_fixed_after_the_1st_with_days_typed_by_hand(self):
+        """HR typed 1 and 0.5, then 1 Jan added the cut month: topped up to 2 and 1."""
+        alex = self._confirmed_on_8_december('Alex', typed=(1.0, 0.5))
+        self._accrue(alex, date(2027, 1, 1))
+        self._fix('2027-01-05')
+        self.assertEqual(self._days(alex), (2.0, 1.0))
+
+    def test_35_not_yet_eligible_gets_the_month_on_the_day(self):
+        """Confirmed ahead for 15 Jan under the old rule: moved to 1 Jan, given on the day."""
+        alex = self._on_probation('Alex', date(2026, 7, 15), date(2027, 1, 15))
+        with freeze_time('2026-12-18'):
+            alex.contract_type_id = self.confirmed
+        self._made_before_the_rule(alex, date(2027, 1, 15))
+        self._fix('2026-12-28')
+        self.assertEqual(set(self._allocations(alex).mapped('date_from')), {date(2027, 1, 1)})
+        self.assertEqual(self._days(alex), (0.0, 0.0))
+        with freeze_time('2027-01-15'):
+            self.env['hr.employee']._cron_ensure_leave_allocations()
+        self.assertEqual(self._days(alex), (1.0, 0.5))
+        self._accrue(alex, date(2027, 2, 1))
+        self.assertEqual(self._days(alex), (2.0, 1.0))
+
+    def test_36_what_the_fix_leaves_alone(self):
+        """Starts on the 1st (Kadhar), or the employee has left: untouched."""
+        kadhar = self._on_probation('Kadhar', date(2026, 6, 1), date(2026, 12, 1))
+        with freeze_time('2026-12-18'):
+            kadhar.contract_type_id = self.confirmed
+        self._made_before_the_rule(kadhar, date(2026, 12, 1), typed=(1.0, 0.5))
+        gone = self._confirmed_on_8_december('Left the company')
+        gone.active = False
+        self.assertFalse(self._fix('2026-12-28'))
+        self.assertEqual(self._days(kadhar), (1.0, 0.5))
+        self.assertEqual(set(self._allocations(gone).mapped('date_from')), {date(2026, 12, 8)})

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Employee Leave Accrual Policy',
-    'version': '19.0.1.2.1',
+    'version': '19.0.1.2.2',
     'category': 'Human Resources/Time Off',
     'summary': 'Monthly casual and sick leave accrual for confirmed employees',
     'author': 'Fingertip',
@@ -11,6 +11,7 @@
         'data/hr_contract_type_data.xml',
         'data/ir_cron_data.xml',
         'data/ir_actions_server_data.xml',
+        'data/fix_existing_allocations.xml',
         'views/res_config_settings_views.xml',
     ],
     'demo': ['demo/leave_accrual_demo.xml'],

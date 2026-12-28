@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='utf-8'?>
+<odoo>
+  <!-- On every install or upgrade: allocations made before the month of
+       eligibility counted in full are brought up to it. Re-running is safe. -->
+  <function model="hr.leave.allocation" name="_ftp_fix_existing_first_months"/>
+</odoo>
