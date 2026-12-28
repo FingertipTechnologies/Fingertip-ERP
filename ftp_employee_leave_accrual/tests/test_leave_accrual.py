@@ -3,6 +3,7 @@
 from datetime import date
 
 from dateutil.relativedelta import relativedelta
+from freezegun import freeze_time
 
 from odoo import fields
 from odoo.tests import TransactionCase, tagged
@@ -337,3 +338,77 @@ class TestLeaveAccrual(TransactionCase):
         rahul = self._employee('Rahul Nair', self.probation)
         self.env['hr.employee']._cron_ensure_leave_allocations()
         self.assertFalse(self._allocations(rahul))
+
+    # ------------------------------------------------------------------
+    # The month of eligibility counts in full, whatever the day
+    # ------------------------------------------------------------------
+    def _on_probation(self, name, joined, probation_ends):
+        employee = self.env['hr.employee'].create({
+            'name': name, 'company_id': self.company.id,
+            'date_version': joined, 'contract_date_start': joined,
+            'contract_type_id': self.probation.id,
+        })
+        employee.sudo().version_id.trial_date_end = probation_ends
+        return employee
+
+    def _days(self, employee):
+        allocations = self._allocations(employee)
+        casual = allocations.filtered(lambda a: a.accrual_plan_id == self.casual_plan)
+        sick = allocations.filtered(lambda a: a.accrual_plan_id == self.sick_plan)
+        return round(casual.number_of_days, 2), round(sick.number_of_days, 2)
+
+    def _accrue(self, employee, day):
+        with freeze_time(day):
+            self._allocations(employee)._process_accrual_plans(date_to=day)
+
+    def test_27_mid_month_confirmation_gets_the_whole_month(self):
+        """Siddaling: probation ends 8 Dec, confirmed on 18 Dec."""
+        siddaling = self._on_probation('Siddaling', date(2026, 6, 8), date(2026, 12, 8))
+        with freeze_time('2026-12-18'):
+            siddaling.contract_type_id = self.confirmed
+        allocations = self._allocations(siddaling)
+        self.assertEqual(set(allocations.mapped('date_from')), {date(2026, 12, 1)})
+        self.assertEqual(set(allocations.mapped('ftp_eligible_from')), {date(2026, 12, 8)})
+        self.assertEqual(self._days(siddaling), (1.0, 0.5), "December in full, straight away")
+        # Then whole months on each 1st, never 0.77.
+        self._accrue(siddaling, date(2027, 1, 1))
+        self.assertEqual(self._days(siddaling), (2.0, 1.0))
+        self._accrue(siddaling, date(2027, 2, 1))
+        self.assertEqual(self._days(siddaling), (3.0, 1.5))
+
+    def test_28_confirmed_on_the_first_matches(self):
+        """Kadhar: probation ends on the 1st, same result as any other day."""
+        kadhar = self._on_probation('Kadhar', date(2026, 6, 1), date(2026, 12, 1))
+        with freeze_time('2026-12-18'):
+            kadhar.contract_type_id = self.confirmed
+        self.assertEqual(self._days(kadhar), (1.0, 0.5))
+        self._accrue(kadhar, date(2027, 1, 1))
+        self.assertEqual(self._days(kadhar), (2.0, 1.0))
+
+    def test_29_confirmed_ahead_gets_the_month_on_the_day(self):
+        """HR marks Confirmed in December for a probation ending 15 January."""
+        alex = self._on_probation('Alex', date(2026, 7, 15), date(2027, 1, 15))
+        with freeze_time('2026-12-18'):
+            alex.contract_type_id = self.confirmed
+            self.assertEqual(self._days(alex), (0.0, 0.0), "nothing before the day")
+        self.assertEqual(set(self._allocations(alex).mapped('date_from')), {date(2027, 1, 1)})
+        with freeze_time('2027-01-14'):
+            self.env['hr.employee']._cron_ensure_leave_allocations()
+        self.assertEqual(self._days(alex), (0.0, 0.0))
+        with freeze_time('2027-01-15'):
+            self.env['hr.employee']._cron_ensure_leave_allocations()
+            self.env['hr.employee']._cron_ensure_leave_allocations()
+        self.assertEqual(self._days(alex), (1.0, 0.5), "January in full, once")
+        self._accrue(alex, date(2027, 2, 1))
+        self.assertEqual(self._days(alex), (2.0, 1.0))
+
+    def test_30_existing_allocations_are_left_alone(self):
+        """Allocations made before this rule (no eligibility date) are not touched."""
+        rahul = self._on_probation('Rahul Nair', date(2026, 6, 8), date(2026, 12, 8))
+        with freeze_time('2026-12-18'):
+            rahul.contract_type_id = self.confirmed
+        allocations = self._allocations(rahul)
+        allocations.write({'ftp_eligible_from': False, 'ftp_first_month_granted': False, 'number_of_days': 0})
+        with freeze_time('2026-12-19'):
+            self.env['hr.employee']._cron_ensure_leave_allocations()
+        self.assertEqual(self._days(rahul), (0.0, 0.0))

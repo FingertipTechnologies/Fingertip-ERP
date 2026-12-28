@@ -1,9 +1,10 @@
 # -*- coding: utf-8 -*-
 """Eligibility and allocation creation.
 
-This module never adds a day of leave to anybody. It creates the accrual
-allocation and lets Odoo's own accrual plan do the monthly arithmetic, which
-keeps standard Time Off behaviour -- carry-over, caps, reporting -- intact.
+This module creates the accrual allocation and lets Odoo's own accrual plan
+do the monthly arithmetic, which keeps standard Time Off behaviour --
+carry-over, caps, reporting -- intact. The one day count it adds itself is
+the month of eligibility, given in full (see hr_leave_allocation.py).
 
 Eligibility reuses the employee's Contract Type, which is the field that
 already carries Probation and Intern in this database, rather than adding a
@@ -78,7 +79,10 @@ class HrEmployee(models.Model):
                     "Leave accrual: %s has no leave policy configured; "
                     "set it under Time Off > Configuration.", company.name)
                 continue
-            date_from = employee._leave_allocation_start_date()
+            eligible_from = employee._leave_allocation_start_date()
+            # From the 1st, so Odoo never cuts the first month down; the month
+            # itself is given in full on the day of eligibility.
+            date_from = eligible_from.replace(day=1)
             for leave_type, plan in pairs:
                 existing = Allocation.search([
                     ('employee_id', '=', employee.id),
@@ -102,25 +106,29 @@ class HrEmployee(models.Model):
                     # duration check rejects a regular allocation of zero days.
                     'allocation_type': 'accrual',
                     'date_from': date_from,
+                    'ftp_eligible_from': eligible_from,
                     'number_of_days': 0.0,
                 })
                 # Odoo only accrues against approved allocations.
                 allocation.action_approve()
                 created |= allocation
                 _logger.info(
-                    "Leave accrual: created %s allocation for %s from %s",
-                    leave_type.name, employee.display_name, date_from)
+                    "Leave accrual: created %s allocation for %s, eligible from %s",
+                    leave_type.name, employee.display_name, eligible_from)
+        created._ftp_grant_first_month()
         return created
 
     @api.model
     def _cron_ensure_leave_allocations(self):
         """Daily sweep: every active eligible employee has both allocations.
 
-        Deliberately does not add leave days -- the accrual plan does that.
-        This only makes sure the allocation exists to accrue against.
+        The accrual plan adds the monthly days. The sweep also gives the first
+        month to allocations made ahead of the day their employee became
+        eligible.
         """
         employees = self.search([])
         created = employees._ensure_leave_allocations()
+        self.env['hr.leave.allocation']._ftp_cron_grant_first_month()
         if created:
             _logger.info(
                 "Leave accrual: created %s missing allocation(s) across %s employees",
