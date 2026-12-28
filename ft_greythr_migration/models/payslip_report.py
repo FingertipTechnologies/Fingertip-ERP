@@ -6,8 +6,46 @@ from odoo.tools import file_open, format_date, format_datetime
 from .payroll import NATIVE_COMPONENTS
 
 
+PAID_BANK_FIELDS = ('ft_paid_bank_name', 'ft_paid_bank_acc_number', 'ft_paid_bank_ifsc')
+
+
 class HrPayslip(models.Model):
     _inherit = 'hr.payslip'
+
+    # The salary account a payslip was paid into, saved when it is paid, so a
+    # later change of the employee's bank account does not rewrite old payslips.
+    ft_paid_bank_name = fields.Char('Bank Name', copy=False, tracking=True)
+    ft_paid_bank_acc_number = fields.Char('Bank Account No', copy=False, tracking=True)
+    ft_paid_bank_ifsc = fields.Char('Bank IFSC', copy=False, tracking=True)
+
+    def _ft_current_bank_values(self):
+        """The employee's salary account as it is today."""
+        self.ensure_one()
+        bank = self.employee_id.sudo().primary_bank_account_id
+        return {
+            'ft_paid_bank_name': bank.bank_id.name or False,
+            'ft_paid_bank_acc_number': bank.acc_number or False,
+            # bank_bic fallback: banks whose IFSC still sits in the BIC field.
+            'ft_paid_bank_ifsc': bank.bank_ifsc or bank.bank_bic or False,
+        }
+
+    def _ft_save_paid_bank(self):
+        """Keep details already saved: a payslip paid again stays on its account."""
+        for slip in self.filtered(lambda s: not any(s[name] for name in PAID_BANK_FIELDS)):
+            slip.write(slip._ft_current_bank_values())
+
+    def action_payslip_paid(self):
+        unpaid = self.filtered(lambda slip: slip.state != 'paid')
+        result = super().action_payslip_paid()
+        unpaid.filtered(lambda slip: slip.state == 'paid')._ft_save_paid_bank()
+        return result
+
+    def _ft_report_bank(self):
+        """Paid payslips print the account they were paid into; others the current one."""
+        self.ensure_one()
+        values = ({name: self[name] for name in PAID_BANK_FIELDS} if self.state == 'paid'
+                  else self._ft_current_bank_values())
+        return {name: value or '' for name, value in values.items()}
 
     def _ft_report_values(self):
         """Report actual computed lines; never recompute salary or round it to match a sample."""
@@ -56,7 +94,7 @@ class HrPayslip(models.Model):
         total_deductions = sum(row['actual'] for row in deductions)
         net = sum(self.line_ids.filtered(lambda l: l.code == 'NET').mapped('total'))
         days_in_month, effective_days, lop = self._greythr_days()
-        bank = employee.primary_bank_account_id
+        bank = self._ft_report_bank()
         sex = dict(version._fields['sex']._description_selection(self.env)).get(version.sex, '')
         stamp = format_datetime(self.env, fields.Datetime.now(), tz=self.env.user.tz or 'Asia/Kolkata', dt_format='dd MMM yyyy, hh:mm a')
         words = self.currency_id.with_context(lang='en_US').amount_to_text(net)
@@ -77,9 +115,8 @@ class HrPayslip(models.Model):
             'joining': format_date(self.env, version.contract_date_start, date_format='dd MMM yyyy') if version.contract_date_start else '',
             'days_in_month': days_in_month,
             'effective_days': effective_days, 'lop': lop,
-            'bank_name': bank.bank_id.name or '', 'bank_account': bank.acc_number or '',
-            # bank_bic fallback: banks whose IFSC still sits in the BIC field.
-            'bank_ifsc': bank.bank_ifsc or bank.bank_bic or '',
+            'bank_name': bank['ft_paid_bank_name'], 'bank_account': bank['ft_paid_bank_acc_number'],
+            'bank_ifsc': bank['ft_paid_bank_ifsc'],
             'designation': version.job_id.name or employee.job_title or '',
             'department': version.department_id.name or '',
             'location': version.work_location_id.name or self.company_id.city or '',

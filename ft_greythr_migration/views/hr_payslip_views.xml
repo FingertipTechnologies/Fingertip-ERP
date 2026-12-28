@@ -40,4 +40,27 @@
             </page>
         </field>
     </record>
+
+    <!-- The account a paid payslip was paid into; the payslip prints these. -->
+    <record id="view_hr_payslip_form_paid_bank" model="ir.ui.view">
+        <field name="name">hr.payslip.form.paid.bank</field>
+        <field name="model">hr.payslip</field>
+        <field name="inherit_id" ref="hr_payroll.view_hr_payslip_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='account_info']/group[1]" position="after">
+                <group string="Bank Details on Payslip" name="ft_paid_bank" invisible="state != 'paid'">
+                    <group>
+                        <field name="ft_paid_bank_name"/>
+                        <field name="ft_paid_bank_acc_number"/>
+                        <field name="ft_paid_bank_ifsc"/>
+                    </group>
+                    <div class="text-muted">
+                        Saved when the payslip was paid. The payslip prints these,
+                        so a later change of the employee's bank account does not
+                        change it. Correct them here if they are wrong.
+                    </div>
+                </group>
+            </xpath>
+        </field>
+    </record>
 </odoo>

@@ -473,6 +473,39 @@ class TestGreythrPayroll(TransactionCase):
         bank.ifsc_code = False
         self.assertTrue(self.employee._get_employees_with_invalid_ifsc())
 
+    def test_paid_payslip_keeps_the_bank_it_was_paid_into(self):
+        old_bank = self.env['res.bank'].create({'name': 'Union Bank of India', 'ifsc_code': 'UBIN0803952'})
+        new_bank = self.env['res.bank'].create({'name': 'HDFC Bank', 'ifsc_code': 'HDFC0001208'})
+        self.employee.bank_account_ids = [Command.create({
+            'acc_number': '39510100143214', 'bank_id': old_bank.id,
+            'partner_id': self.employee.work_contact_id.id, 'allow_out_payment': True})]
+        self.ctc.payroll_reviewed = True
+        june = self._slip()
+        june.action_payslip_done()
+        # Not paid yet: the payslip follows the employee's account.
+        self.assertFalse(june.ft_paid_bank_acc_number)
+        june.action_payslip_paid()
+        self.assertEqual((june.ft_paid_bank_name, june.ft_paid_bank_acc_number, june.ft_paid_bank_ifsc),
+                         ('Union Bank of India', '39510100143214', 'UBIN0803952'))
+
+        # The employee moves to another bank: the same account record is edited.
+        self.employee.bank_account_ids.write({'acc_number': '50100123456789', 'bank_id': new_bank.id})
+        data = june._ft_report_values()
+        self.assertEqual((data['bank_name'], data['bank_account'], data['bank_ifsc']),
+                         ('Union Bank of India', '39510100143214', 'UBIN0803952'))
+        july = self._slip(date_from='2026-07-01', date_to='2026-07-31')
+        self.assertEqual(july._ft_report_values()['bank_account'], '50100123456789')
+        july.action_payslip_done()
+        july.action_payslip_paid()
+        self.assertEqual(july.ft_paid_bank_ifsc, 'HDFC0001208')
+
+        # Paid again after a reset, June stays on the account it was paid into.
+        june.action_payslip_draft()
+        self.assertEqual(june._ft_report_values()['bank_account'], '50100123456789')
+        june.action_payslip_done()
+        june.action_payslip_paid()
+        self.assertEqual(june._ft_report_values()['bank_account'], '39510100143214')
+
     def test_pay_run_post_entries_without_drafts(self):
         run = self.env['hr.payslip.run'].create({
             'name': 'June 2026', 'date_start': '2026-06-01', 'date_end': '2026-06-30'})
