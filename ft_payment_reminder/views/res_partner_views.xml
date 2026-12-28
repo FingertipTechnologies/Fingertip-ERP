@@ -8,7 +8,11 @@
             <xpath expr="//span[@name='address_name']" position="before">
                 <field name="ft_dnd" widget="boolean_toggle" string="DND (Stop Invoice Emails)"
                        help="On: no invoice/credit-note emails or automatic payment reminders are sent to this customer. Printing still works."
-                       invisible="not is_company and parent_id"
+                       groups="account.group_account_invoice,account.group_account_readonly"/>
+            </xpath>
+            <xpath expr="//field[@name='child_ids']/form//field[@name='email']" position="after">
+                <field name="ft_dnd" widget="boolean_toggle" string="DND (Stop Invoice Emails)"
+                       help="Blocks invoice emails for this contact. Company DND also applies."
                        groups="account.group_account_invoice,account.group_account_readonly"/>
             </xpath>
         </field>
