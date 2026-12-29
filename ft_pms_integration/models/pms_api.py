@@ -450,31 +450,35 @@ class PmsApi(models.AbstractModel):
         company, pms_id = self._company(payload), text(payload, 'pms_id')
         Milestone = self.env['ft.pms.milestone'].with_company(company)
         milestone = Milestone.search([('company_id', '=', company.id), ('pms_id', '=', pms_id)])
-        code = text(payload, 'customer_code')
-        partner = self.env['res.partner'].search([('customer_code', '=', code), ('company_id', 'in', [False, company.id])])
+        code, erp_id = text(payload, 'customer_code'), text(payload, 'erp_customer_id', False)
+        domain = [('customer_code', '=', code), ('company_id', 'in', [False, company.id])]
+        if erp_id:
+            if not (erp_id.isascii() and erp_id.isdecimal()):
+                raise PmsError('erp_customer_id must be a number.', 'invalid_payload', 400)
+            domain.append(('id', '=', int(erp_id)))
+        partner = self.env['res.partner'].search(domain)
         if len(partner) != 1:
             raise PmsError(f'Billing customer {code} is not in the ERP.', 'unknown_customer')
         currency_code = text(payload, 'currency')
         currency = self.env['res.currency'].search([('name', '=', currency_code)])
         if not currency:
             raise PmsError(f'Currency {currency_code} is not active in the ERP.', 'unknown_currency')
-        amount = float(payload['amount'])
-        if not amount > 0:
-            raise PmsError('The amount must be more than zero.')
+        amount = float(payload.get('amount') or 0)
+        if amount < 0:
+            raise PmsError('The amount cannot be negative.')
         vals = {
             'name': text(payload, 'name'), 'project_name': text(payload, 'project'),
             'contract_ref': text(payload, 'contract', False), 'partner_id': partner.id,
             'amount': amount, 'currency_id': currency.id,
-            'billing_date': day(payload, 'billing_date'), 'evidence': text(payload, 'evidence'),
+            'billing_date': day(payload, 'billing_date'), 'evidence': text(payload, 'evidence', False),
             'approved_by': text(payload, 'approved_by'), 'delivery_status': text(payload, 'delivery_status'),
+            'due_date': day(payload, 'milestone_due_date'), 'description': text(payload, 'description', False),
         }
         if not milestone:
             milestone = Milestone.create({**vals, 'pms_id': pms_id, 'company_id': company.id})
-            milestone._create_draft_invoice()
-        elif milestone.invoice_id.state == 'draft':
+        elif milestone._current_billing_status() == 'to_invoice':
             milestone.write(vals)
-            milestone._update_draft_invoice()
-        # posted or cancelled: Finance corrects it through its own process
+        # invoiced or later: Finance corrects it through its own process
         return milestone._pms_values()
 
     def _milestone_status(self, payload):

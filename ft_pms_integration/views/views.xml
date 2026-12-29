@@ -105,6 +105,7 @@
         <field name="model">ft.pms.milestone</field>
         <field name="arch" type="xml">
             <list create="0" edit="0" delete="0">
+                <button name="action_open_milestone" type="object" string="Open" icon="fa-external-link"/>
                 <field name="pms_id" optional="hide"/>
                 <field name="project_name"/>
                 <field name="name"/>
@@ -115,19 +116,164 @@
                 <field name="billing_date"/>
                 <field name="approved_by"/>
                 <field name="evidence" optional="show"/>
+                <field name="due_date"/>
+                <field name="description" optional="hide"/>
                 <field name="delivery_status"/>
-                <field name="invoice_id"/>
-                <field name="invoice_state"/>
-                <field name="payment_state"/>
-                <button name="action_open_invoice" type="object" string="Invoice" icon="fa-external-link"/>
+                <field name="billing_status" widget="badge" decoration-info="billing_status == 'invoiced'"
+                       decoration-warning="billing_status == 'partial'" decoration-success="billing_status == 'paid'"/>
+                <button name="action_mark_client_approved"
+                        type="object"
+                        string="Client Approved"
+                        invisible="billing_status != 'to_invoice'"
+                        groups="account.group_account_invoice"/>
+
+                <button name="action_mark_invoiced"
+                        type="object"
+                        string="Invoice Raised"
+                        invisible="billing_status not in ('client_approved', 'to_invoice')"
+                        groups="account.group_account_invoice"/>
+                <button name="action_mark_partial"
+                        type="object"
+                        string="Part Paid"
+                        invisible="billing_status != 'invoiced'"
+                        groups="account.group_account_invoice"/>
+                <button name="action_mark_paid"
+                        type="object"
+                        string="Paid"
+                        invisible="billing_status not in ('invoiced', 'partial')"
+                        groups="account.group_account_invoice"/>
+                <field name="invoice_id" optional="hide"/>
+                <field name="invoice_state" optional="hide"/>
+                <field name="payment_status" optional="hide"/>
+                <button name="action_open_invoice" type="object" string="Invoice" icon="fa-external-link"
+                        invisible="not invoice_id"/>
             </list>
         </field>
     </record>
+    <record id="view_partner_form_pms_milestones" model="ir.ui.view">
+        <field name="name">res.partner.form.pms.milestones</field>
+        <field name="model">res.partner</field>
+        <field name="inherit_id" ref="base.view_partner_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="PMS Milestones" name="ft_pms_milestones" invisible="not is_company"
+                      groups="account.group_account_invoice,account.group_account_readonly">
+                    <field name="ft_pms_milestone_ids" readonly="1">
+                        <list>
+                            <field name="pms_id" string="Milestone ID"/>
+                            <field name="name"/>
+                            <field name="project_name"/>
+                            <field name="due_date"/>
+                            <field name="delivery_status"/>
+                            <field name="billing_status" widget="badge"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+    <record id="view_pms_milestone_form" model="ir.ui.view">
+        <field name="name">ft.pms.milestone.form</field>
+        <field name="model">ft.pms.milestone</field>
+        <field name="arch" type="xml">
+            <form string="PMS Milestone">
+                <header>
+                    <button name="action_mark_client_approved"
+                            type="object"
+                            string="Client Approved"
+                            invisible="billing_status != 'to_invoice'"
+                            groups="account.group_account_invoice"/>
+
+                    <button name="action_mark_invoiced"
+                            type="object"
+                            string="Invoice Raised"
+                            invisible="billing_status not in ('client_approved', 'to_invoice')"
+                            groups="account.group_account_invoice"/>
+
+                    <button name="action_mark_partial"
+                            type="object"
+                            string="Part Paid"
+                            invisible="billing_status != 'invoiced'"
+                            groups="account.group_account_invoice"/>
+
+                    <button name="action_mark_paid"
+                            type="object"
+                            string="Paid"
+                            invisible="billing_status not in ('invoiced', 'partial')"
+                            groups="account.group_account_invoice"/>
+
+                    <field name="billing_status" widget="statusbar"
+                        statusbar_visible="to_invoice,client_approved,invoiced,partial,paid"/>
+                </header>
+
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="pms_id"/>
+                            <field name="name"/>
+                            <field name="project_name"/>
+                            <field name="contract_ref"/>
+                            <field name="partner_id"/>
+                            <field name="delivery_status"/>
+                            <field name="due_date"/>
+                            <field name="billing_date"/>
+                        </group>
+
+                        <group>
+                            <field name="currency_id" invisible="1"/>
+                            <field name="amount"/>
+                            <field name="invoice_number"
+                                readonly="billing_status not in ('to_invoice', 'client_approved')"/>
+                            <field name="invoice_due_date"
+                                readonly="billing_status not in ('to_invoice', 'client_approved')"/>
+                            <field name="invoiced_amount"
+                                readonly="billing_status not in ('to_invoice', 'client_approved')"/>
+                            <field name="paid_amount"
+                                groups="account.group_account_invoice"
+                                readonly="billing_status not in ('invoiced', 'partial')"/>
+                            <field name="outstanding_amount" readonly="1"/>
+                            <field name="payment_status" readonly="1"/>
+                        </group>
+                    </group>
+
+                    <group>
+                        <field name="evidence"/>
+                        <field name="description"/>
+                    </group>
+
+                    <group string="Accounting Invoice">
+                        <field name="invoice_id"/>
+                        <field name="invoice_state"/>
+                        <button name="action_open_invoice"
+                                type="object"
+                                string="Open Invoice"
+                                invisible="not invoice_id"/>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
     <record id="action_pms_milestone" model="ir.actions.act_window">
         <field name="name">PMS Milestones</field>
         <field name="res_model">ft.pms.milestone</field>
-        <field name="view_mode">list</field>
+        <field name="view_mode">list,form</field>
     </record>
+
+    <record id="action_pms_milestone_list_view" model="ir.actions.act_window.view">
+        <field name="sequence">1</field>
+        <field name="view_mode">list</field>
+        <field name="view_id" ref="view_pms_milestone_list"/>
+        <field name="act_window_id" ref="action_pms_milestone"/>
+    </record>
+
+    <record id="action_pms_milestone_form_view" model="ir.actions.act_window.view">
+        <field name="sequence">2</field>
+        <field name="view_mode">form</field>
+        <field name="view_id" ref="view_pms_milestone_form"/>
+        <field name="act_window_id" ref="action_pms_milestone"/>
+    </record>
+
     <menuitem id="menu_pms_milestone" name="PMS Milestones" parent="account.menu_finance_receivables"
               action="action_pms_milestone" sequence="91" groups="account.group_account_invoice,account.group_account_readonly"/>
 </odoo>

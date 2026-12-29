@@ -34,7 +34,8 @@ class ProjectCustomMilestone(models.Model):
     )
 
     due_date = fields.Date(
-        string='Due Date'
+        string='Due Date',
+        required=True
     )
 
     status = fields.Selection(

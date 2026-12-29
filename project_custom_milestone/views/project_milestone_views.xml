@@ -36,7 +36,7 @@
                             <field name="amount"/>
                             <field name="paid_amount"/>
                             <field name="percentage"/>
-                            <field name="due_date"/>
+                            <field name="due_date" required="1"/>
                         </group>
                     </group>
 

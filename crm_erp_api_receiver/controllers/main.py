@@ -6,7 +6,7 @@ import logging
 from odoo import http
 from odoo.http import request
 from odoo.exceptions import ValidationError
-from ..models.res_partner import ContactMatchError
+from ..models.res_partner import ContactMatchError, norm_site, norm_vat
 
 _logger = logging.getLogger(__name__)
 
@@ -45,11 +45,13 @@ class CrmErpCustomerApi(http.Controller):
             return self._json({'success': False, 'error': 'invalid_customer_link',
                                'message': 'A valid ERP Customer ID and Customer Code are required.'}, 400)
         if not source_id or (not linked_id and (
-            not str(data.get('name') or '').strip() or not str(data.get('website') or '').strip()
+            not str(data.get('name') or '').strip()
+            or not (norm_vat(str(data.get('vat') or '')) or norm_site(str(data.get('website') or '')))
         )):
             return self._json({'success': False, 'error': 'missing_identity',
-                               'message': 'Company name, website and source_company_id are required.'}, 400)
-        P = request.env['res.partner'].sudo()
+                               'message': 'Company name, GST number or website, and source_company_id are required.'}, 400)
+        # skip_crm_sync: values received from CRM/PMS are not sent back to it.
+        P = request.env['res.partner'].sudo().with_context(skip_crm_sync=True)
         try:
             with request.env.cr.savepoint():
                 if linked_id:
@@ -59,15 +61,15 @@ class CrmErpCustomerApi(http.Controller):
                                            'message': 'Saved ERP ID and Customer Code do not match.'}, 409)
                     match = 'linked'
                 else:
-                    company, match = P._find_crm_company(data, source, source_id)
+                    company, match = P._find_crm_company(data)
                 if match == 'ambiguous':
-                    raise ValidationError('Multiple ERP companies share the exact same name and website.')
+                    raise ValidationError('Multiple ERP companies share this GST number or website.')
                 if match == 'missing_identity':
-                    raise ValidationError('Company name and website are required.')
+                    raise ValidationError('A GST number or website is required.')
                 mapping = {'email': 'email', 'phone': 'phone', 'mobile': 'mobile', 'vat': 'vat', 'street': 'street',
                            'street2': 'street2', 'city': 'city', 'zip': 'zip'}
                 if match == 'not_found':
-                    vals = {'name': str(data['name']).strip(), 'website': str(data['website']).strip(),
+                    vals = {'name': str(data['name']).strip(), 'website': str(data.get('website') or '').strip(),
                             'is_company': True}
                     for incoming, field_name in mapping.items():
                         if data.get(incoming) and field_name in P._fields:
@@ -81,6 +83,7 @@ class CrmErpCustomerApi(http.Controller):
                 elif match == 'linked':
                     P._write_crm_changes(company, data, {'name': 'name', 'website': 'website', **mapping})
                     P._apply_crm_company_location(company, data)
+                    company._drop_crm_pending(data.get('changed_fields'))
                     action = 'updated'
                 else:
                     P._fill_empty(company, data, mapping)
@@ -91,8 +94,12 @@ class CrmErpCustomerApi(http.Controller):
                 for item in contacts:
                     results.append(P._upsert_crm_contact(company, item, source, source_id) if isinstance(item, dict)
                                    else {'status': 'skipped', 'reason': 'invalid_contact'})
-                # Originated in CRM: no separate ERP->CRM cron pass is needed.
-                company.write({'crm_sync_state': 'success'})
+                # Originated in CRM: no ERP->CRM pass is needed, unless ERP
+                # has edits of its own that are still waiting to be sent.
+                vals = {'crm_sync_state': 'pending' if company.crm_edits_pending else 'success'}
+                if source == 'crm_pms':
+                    vals['crm_customer_id'] = source_id
+                company.write(vals)
                 result = {'success': True, 'action': action,
                           'customer': {'erp_customer_id': str(company.id), 'customer_code': company.customer_code,
                                        'name': company.name, 'website': company.website},

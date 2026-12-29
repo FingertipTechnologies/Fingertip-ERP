@@ -203,30 +203,26 @@ class TestPmsApi(HttpCase):
         partner.customer_code = partner.customer_code or 'PMSTEST1'
         partner.property_account_receivable_id = self.env['account.account'].search([
             ('account_type', '=', 'asset_receivable'), ('company_ids', 'in', self.company.id)], limit=1)
-        args = dict(pms_id='77', customer_code=partner.customer_code, name='UAT', project='P', amount=1000, currency='INR',
-                    billing_date='2026-12-01', evidence='mail', approved_by='PM', delivery_status='completed')
+        args = dict(pms_id='77', customer_code=partner.customer_code, erp_customer_id=str(partner.id), name='UAT', project='P',
+                    amount=1000, currency='INR', billing_date='2026-12-01', approved_by='PM', delivery_status='completed',
+                    milestone_due_date='2026-12-05', description='Sign-off')
+        self.call('milestone_upsert', expect=422, **dict(args, erp_customer_id=str(partner.id + 1)))
         self.call('milestone_upsert', **args)
         out = self.call('milestone_upsert', **dict(args, amount=2000))
         milestone = self.env['ft.pms.milestone'].search([('pms_id', '=', '77')])
-        self.assertEqual(len(milestone), 1)
-        move = milestone.invoice_id
-        self.assertEqual((out['invoice_status'], move.amount_untaxed), ('draft', 2000))
-        self.assertEqual(self.env['account.move'].search_count([('partner_id', '=', partner.id)]), 1)
-        move.invoice_line_ids.write({'tax_ids': False, 'account_id': self.env['account.account'].search([
-            ('account_type', '=', 'income'), ('company_ids', 'in', self.company.id)], limit=1).id})
-        move.action_post()
+        self.assertEqual(partner.ft_pms_milestone_ids, milestone)
+        self.assertEqual((out['billing_status'], milestone.amount, milestone.due_date, milestone.description),
+                         ('to_invoice', 2000, date(2026, 12, 5), 'Sign-off'))
+        self.assertFalse(milestone.invoice_id)
+        self.assertFalse(self.env['account.move'].search_count([('partner_id', '=', partner.id)]), 'no draft invoice')
+        finance = milestone.with_user(new_test_user(self.env, 'pms_finance', groups='account.group_account_invoice'))
+        with self.assertRaises(UserError):
+            finance.action_mark_partial()  # not invoiced yet
+        for action, status in (('action_mark_invoiced', 'invoiced'), ('action_mark_partial', 'partial'), ('action_mark_paid', 'paid')):
+            getattr(finance, action)()
+            self.assertEqual(self.call('milestone_status', pms_ids=['77'])['milestones'][0]['billing_status'], status)
         self.call('milestone_upsert', **dict(args, amount=9000))
-        self.assertEqual(move.amount_untaxed, 2000, 'posted invoice is Finance territory')
-        self.env['account.payment.register'].with_context(active_model='account.move', active_ids=move.ids).create(
-            {'amount': 500})._create_payments()
-        out = self.call('milestone_status', pms_ids=['77'])['milestones'][0]
-        self.assertEqual((out['payment_status'], out['invoiced'], out['paid'], out['outstanding']), ('partial', 2000, 500, 1500))
-        refund = move._reverse_moves([{'invoice_date': date(2026, 12, 2)}])
-        refund.action_post()
-        (move.line_ids | refund.line_ids).filtered(
-            lambda l: l.account_id.account_type == 'asset_receivable' and not l.reconciled).reconcile()
-        out = self.call('milestone_status', pms_ids=['77'])['milestones'][0]
-        self.assertEqual((out['paid'], out['outstanding'], out['credited'], out['credit_notes']), (500, 0, 2000, refund.name))
+        self.assertEqual(milestone.amount, 2000, 'an invoiced milestone is Finance territory')
 
     def test_payslip(self):
         employee = self.onboard()
