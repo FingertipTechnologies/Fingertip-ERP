@@ -1,0 +1,194 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="stipend_structure_type" model="hr.payroll.structure.type">
+        <field name="name">Fingertip Stipend</field>
+        <field name="country_id" ref="base.in"/>
+        <field name="wage_type">monthly</field>
+        <field name="default_schedule_pay">monthly</field>
+    </record>
+    <record id="stipend_structure" model="hr.payroll.structure">
+        <field name="name">Fingertip Stipend</field>
+        <field name="code">FT_STIPEND</field>
+        <field name="country_id" ref="base.in"/>
+        <field name="type_id" ref="stipend_structure_type"/>
+        <field name="report_id" ref="ft_greythr_migration.action_report_fingertip_payslip"/>
+        <field name="rule_ids" eval="[]"/>
+        <field name="unpaid_work_entry_type_ids" eval="[(4, ref('hr_work_entry.work_entry_type_unpaid_leave'))]"/>
+    </record>
+    <record id="stipend_structure_type" model="hr.payroll.structure.type">
+        <field name="default_struct_id" ref="stipend_structure"/>
+    </record>
+    <!-- BASIC is the code the salary register, the salary statement and the printed payslip read. -->
+    <record id="rule_stipend" model="hr.salary.rule">
+        <field name="name">Stipend</field>
+        <field name="code">BASIC</field>
+        <field name="category_id" ref="hr_payroll.BASIC"/>
+        <field name="sequence" eval="1"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = payslip._greythr_round(payslip.paid_amount)</field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="rule_stipend_gross" model="hr.salary.rule">
+        <field name="name">Gross Earnings</field>
+        <field name="code">GROSS</field>
+        <field name="category_id" ref="hr_payroll.GROSS"/>
+        <field name="sequence" eval="100"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW']</field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="rule_stipend_deduction" model="hr.salary.rule">
+        <field name="name">Deduction</field>
+        <field name="code">DEDUCTION</field>
+        <field name="category_id" ref="hr_payroll.DED"/>
+        <field name="sequence" eval="198"/>
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = 'DEDUCTION' in inputs</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">
+result = -inputs['DEDUCTION'].amount
+result_name = inputs['DEDUCTION'].name
+        </field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="rule_stipend_reimbursement" model="hr.salary.rule">
+        <field name="name">Reimbursement</field>
+        <field name="code">REIMBURSEMENT</field>
+        <field name="category_id" ref="hr_payroll.ALW"/>
+        <field name="sequence" eval="199"/>
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = 'REIMBURSEMENT' in inputs</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">
+result = inputs['REIMBURSEMENT'].amount
+result_name = inputs['REIMBURSEMENT'].name
+        </field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="rule_stipend_net" model="hr.salary.rule">
+        <field name="name">Net Pay</field>
+        <field name="code">NET</field>
+        <field name="category_id" ref="hr_payroll.NET"/>
+        <field name="sequence" eval="200"/>
+        <field name="appears_on_employee_cost_dashboard" eval="False"/>
+        <field name="employee_move_line" eval="True"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW'] + categories['DED']</field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="rule_stipend_ctc_total" model="hr.salary.rule">
+        <field name="name">Calculated Employer CTC</field>
+        <field name="code">CTC_TOTAL</field>
+        <field name="category_id" ref="ft_greythr_migration.greythr_info_category"/>
+        <field name="sequence" eval="210"/>
+        <field name="appears_on_employee_cost_dashboard" eval="True"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['GROSS']</field>
+        <field name="struct_id" ref="stipend_structure"/>
+    </record>
+    <record id="contract_structure_type" model="hr.payroll.structure.type">
+        <field name="name">Fingertip Contract</field>
+        <field name="country_id" ref="base.in"/>
+        <field name="wage_type">monthly</field>
+        <field name="default_schedule_pay">monthly</field>
+    </record>
+    <record id="contract_structure" model="hr.payroll.structure">
+        <field name="name">Fingertip Contract</field>
+        <field name="code">FT_CONTRACT</field>
+        <field name="country_id" ref="base.in"/>
+        <field name="type_id" ref="contract_structure_type"/>
+        <field name="report_id" ref="ft_greythr_migration.action_report_fingertip_payslip"/>
+        <field name="rule_ids" eval="[]"/>
+        <field name="unpaid_work_entry_type_ids" eval="[(4, ref('hr_work_entry.work_entry_type_unpaid_leave'))]"/>
+    </record>
+    <record id="contract_structure_type" model="hr.payroll.structure.type">
+        <field name="default_struct_id" ref="contract_structure"/>
+    </record>
+    <!-- BASIC is the code the salary register, the salary statement and the printed payslip read. -->
+    <record id="rule_contract" model="hr.salary.rule">
+        <field name="name">Consultancy Fees</field>
+        <field name="code">BASIC</field>
+        <field name="category_id" ref="hr_payroll.BASIC"/>
+        <field name="sequence" eval="1"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = payslip._greythr_round(payslip.paid_amount)</field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <record id="rule_contract_gross" model="hr.salary.rule">
+        <field name="name">Gross Earnings</field>
+        <field name="code">GROSS</field>
+        <field name="category_id" ref="hr_payroll.GROSS"/>
+        <field name="sequence" eval="100"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW']</field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <!-- Section 194J, 10% of the fee, as accounts deducted it in October and November 2026. -->
+    <record id="rule_contract_tds" model="hr.salary.rule">
+        <field name="name">TDS on Professional Fees (194J)</field>
+        <field name="code">TDS</field>
+        <field name="category_id" ref="hr_payroll.DED"/>
+        <field name="sequence" eval="140"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = -payslip._greythr_round(categories['BASIC'] * 0.10)</field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <record id="rule_contract_deduction" model="hr.salary.rule">
+        <field name="name">Deduction</field>
+        <field name="code">DEDUCTION</field>
+        <field name="category_id" ref="hr_payroll.DED"/>
+        <field name="sequence" eval="198"/>
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = 'DEDUCTION' in inputs</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">
+result = -inputs['DEDUCTION'].amount
+result_name = inputs['DEDUCTION'].name
+        </field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <record id="rule_contract_reimbursement" model="hr.salary.rule">
+        <field name="name">Reimbursement</field>
+        <field name="code">REIMBURSEMENT</field>
+        <field name="category_id" ref="hr_payroll.ALW"/>
+        <field name="sequence" eval="199"/>
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = 'REIMBURSEMENT' in inputs</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">
+result = inputs['REIMBURSEMENT'].amount
+result_name = inputs['REIMBURSEMENT'].name
+        </field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <record id="rule_contract_net" model="hr.salary.rule">
+        <field name="name">Net Pay</field>
+        <field name="code">NET</field>
+        <field name="category_id" ref="hr_payroll.NET"/>
+        <field name="sequence" eval="200"/>
+        <field name="appears_on_employee_cost_dashboard" eval="False"/>
+        <field name="employee_move_line" eval="True"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['BASIC'] + categories['ALW'] + categories['DED']</field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+    <record id="rule_contract_ctc_total" model="hr.salary.rule">
+        <field name="name">Calculated Employer CTC</field>
+        <field name="code">CTC_TOTAL</field>
+        <field name="category_id" ref="ft_greythr_migration.greythr_info_category"/>
+        <field name="sequence" eval="210"/>
+        <field name="appears_on_employee_cost_dashboard" eval="True"/>
+        <field name="condition_select">none</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = categories['GROSS']</field>
+        <field name="struct_id" ref="contract_structure"/>
+    </record>
+</odoo>
