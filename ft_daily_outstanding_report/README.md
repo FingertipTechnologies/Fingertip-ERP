@@ -10,7 +10,7 @@ be later if the server or mail queue is stopped. Duplicate runs on the same Indi
 calendar date do not queue another message. Failed outgoing emails remain in the
 standard Technical → Emails list for retry.
 
-Three tables. The first two group documents by commercial customer and original
+Four tables. The first two group documents by commercial customer and original
 currency:
 - Pro Forma: non-cancelled quotations / sales orders, `amount_total` and the
   existing `balance_amount` (ProForma Balance), including advance tracker logic.
@@ -20,27 +20,27 @@ currency:
 Only positive outstanding documents contribute to either table and its totals.
 Currencies have separate totals. Empty sections show “No outstanding amounts.”
 
-- Recent Payments (19.0.1.2.0, bank transactions since 19.0.1.2.1): the 20 most
-  recent customer receipts of the company, newest first, from two sources shown in
-  the Source column:
-  - Payment: `account.payment`, customer / inbound, state In Process or Paid. Draft,
-    cancelled and rejected payments are excluded.
-  - Bank: posted incoming bank statement lines (`amount > 0`) whose journal entry
-    carries a receivable line (matched to an invoice or booked as an advance) or
-    still sits on the journal's suspense account (awaiting reconciliation). Number is
-    the bank journal entry, Memo the bank label.
-  A statement line matched to a registered payment is booked to the outstanding
-  receipts account and is therefore not listed as Bank; the payment is listed once.
-  Bank interest, transfers and other non-customer credits are left out. Columns:
-  Date, Source, Number, Customer (commercial partner, or the bank's partner name),
-  Memo, Amount. No total row. Shows “No payments recorded.” when empty.
-
 Aging (19.0.1.3.0): both outstanding tables carry an Aging (days) column: the
 number of days between the report date (India) and the customer's oldest
 outstanding document. Invoices age from the due date (the invoice date when there
 is none); pro forma documents age from the order date, read on the India
 calendar. A customer whose documents have not fallen due yet shows "Not due". The
 totals row leaves the column empty.
+
+Collection insights (19.0.1.4.0): two more tables, per commercial customer in the
+company currency. They replace the Recent Payments table.
+- Collection Forecast: Sales > Forecast (`ft_sales_forecast`), Day 1 (the report
+  date) to Day 30. Forecasts dated before the report date are not included.
+- Collection History: customer receipts per week, Monday to Sunday: W1 is the current
+  week, W12 the oldest. Receipts are registered customer payments (In Process or
+  Paid) and posted incoming bank lines booked to a receivable or still on the
+  suspense account. A bank line matched to a registered payment counts once; bank
+  interest and transfers are left out. Receipts without a customer share the row
+  "Unknown customer".
+
+Report CC in the settings copies the report to more contacts. The upgrade to
+19.0.1.4.0 moves shebin@fingertipplus.com from the recipients to CC, unless that
+would leave no recipient.
 
 No changes are made to payments, balances, or accounting entries.
 
@@ -82,3 +82,7 @@ its GROUP BY query. This repair did not change message contents or delivery stat
 Version 19.0.1.1.3 queues one message with all distinct recipient email addresses in
 To. Recipients can see the other To addresses. The report is rendered once using
 the company contact’s language (English fallback).
+
+## Collection-only email (19.0.1.5.0)
+
+The email contains pending forecasts for 30 days and receipts for 12 weeks, with dated three-column tables and subtotals. Pro forma/invoice outstanding sections are removed. Delivery is restricted to finance@fingertipplus.com, sunil@fingertipplus.com and shebin@fingertipplus.com; old To/CC settings are ignored. The existing forecast Pending/Cleared changes must be deployed with this version. Upgrade cancels old queued reports containing the removed sections; the next scheduled run rebuilds them.
