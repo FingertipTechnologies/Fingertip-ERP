@@ -328,10 +328,18 @@ class HrPayslip(models.Model):
         ctc = self.version_id.greythr_ctc_id
         if not ctc or ctc.employee_id != self.employee_id:
             raise UserError(self.env._('Apply a dated greytHR CTC record to this employment version first.'))
-        if ctc.effective_date > self.date_from:
+        # A mid-month joiner's salary starts on the joining date; _greythr_days pays
+        # only from that day, so the payslip can keep the pay run's full month.
+        start = max(self.date_from, self.version_id.contract_date_start or self.date_from)
+        if ctc.effective_date > start:
             raise UserError(self.env._('The CTC effective date is after the payslip start date. Split the payslip at the effective date.'))
-        later = self.employee_id.version_ids.filtered(lambda v: self.date_from < v.date_version <= self.date_to)
-        if later:
+        versions = self.employee_id.version_ids
+        later = versions.filtered(lambda v: start < v.date_version <= self.date_to)
+        # An earlier contract ending in this same month needs its own payslip.
+        earlier = start > self.date_from and versions.filtered(
+            lambda v: v.contract_date_start and v.contract_date_start < start and v.date_version < start
+            and (not v.contract_date_end or v.contract_date_end >= self.date_from))
+        if later or earlier:
             raise UserError(self.env._('Split this payslip at the employment version change.'))
         if self.version_id.wage_type != 'monthly' or self.version_id.schedule_pay != 'monthly':
             raise UserError(self.env._('The greytHR structure supports monthly fixed wages only.'))

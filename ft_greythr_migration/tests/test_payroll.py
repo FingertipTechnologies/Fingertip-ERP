@@ -210,6 +210,49 @@ class TestGreythrPayroll(TransactionCase):
         with self.assertRaises(UserError):
             self._slip(date_from='2026-07-01', date_to='2026-07-31')
 
+    def _joiner(self, start, end=False):
+        employee = self.env['hr.employee'].create({
+            'name': 'Mid Month Joiner', 'company_id': self.company.id,
+            'date_version': start, 'contract_date_start': start, 'contract_date_end': end, 'wage': 30000,
+        })
+        self.ctc.copy({'employee_id': employee.id, 'effective_date': start}).action_apply_to_payroll()
+        return employee
+
+    def _july_slip(self, employee, version=None):
+        slip = self.env['hr.payslip'].create({
+            'name': 'July', 'employee_id': employee.id, 'version_id': (version or employee.version_id).id,
+            'date_from': '2026-07-01', 'date_to': '2026-07-31', 'struct_id': self.structure.id,
+        })
+        slip.compute_sheet()
+        return slip
+
+    def test_mid_month_joiner_paid_from_joining_date(self):
+        employee = self._joiner('2026-07-07')
+        slip = self._july_slip(employee)
+        lines = {line.code: line.total for line in slip.line_ids}
+        self.assertEqual(slip._greythr_days(), (31, 25, 0))
+        self.assertEqual(lines['BASIC'], 12097)   # 15,000 x 25/31
+        self.assertEqual(lines['HRA'], 4839)      # 6,000 x 25/31
+        self.assertEqual(str(slip.date_from), '2026-07-01')
+
+    def test_mid_month_joiner_with_raise_in_same_month_is_split(self):
+        employee = self._joiner('2026-07-07')
+        self.ctc.copy({'employee_id': employee.id, 'effective_date': '2026-07-20'}).action_apply_to_payroll()
+        for version in employee.version_ids:
+            with self.assertRaises(UserError):
+                self._july_slip(employee, version)
+        self.assertEqual(len(employee.version_ids), 2)
+
+    def test_rejoiner_in_same_month_is_split(self):
+        employee = self._joiner('2026-06-01', end='2026-07-05')
+        rejoined = employee.create_version({
+            'date_version': '2026-07-20', 'contract_date_start': '2026-07-20', 'contract_date_end': False})
+        self.assertEqual(sorted(str(v.contract_date_start) for v in employee.version_ids),
+                         ['2026-06-01', '2026-07-20'])
+        self.ctc.copy({'employee_id': employee.id, 'effective_date': '2026-07-20'}).action_apply_to_payroll()
+        with self.assertRaises(UserError):
+            self._july_slip(employee, rejoined)
+
     def test_confirmed_ctc_cannot_be_rewritten(self):
         slip = self._slip()
         slip.write({'state': 'validated'})  # Avoid accounting/payment side effects in this immutability test.
