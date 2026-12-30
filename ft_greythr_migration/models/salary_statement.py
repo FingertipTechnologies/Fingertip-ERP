@@ -16,7 +16,9 @@ EARNING_FIELDS = {
     'ft_st_basic': 'BASIC', 'ft_st_hra': 'HRA', 'ft_st_special': 'SPL', 'ft_st_education': 'EDUALW',
     'ft_st_meal': 'MEAL', 'ft_st_lta': 'LTA', 'ft_st_non_taxable': 'NTA',
 }
-DEDUCTION_FIELDS = {'ft_st_pf': 'PF', 'ft_st_esi': 'ESICS', 'ft_st_pt': 'PT', 'ft_st_income_tax': 'TDS'}
+DEDUCTION_FIELDS = {
+    'ft_st_pf': 'PF', 'ft_st_vpf': 'VPF', 'ft_st_esi': 'ESICS', 'ft_st_pt': 'PT', 'ft_st_income_tax': 'TDS',
+}
 assert set(EARNING_FIELDS.values()) == {code for code, _heading in EARNING_COLUMNS}
 assert set(DEDUCTION_FIELDS.values()) == {code for code, _heading in DEDUCTION_COLUMNS}
 
@@ -44,6 +46,7 @@ class HrPayslip(models.Model):
         'Gross', compute='_compute_ft_salary_statement',
         help='Everything paid out, Non-Taxable Allowance included, as on the greytHR salary statement.')
     ft_st_pf = fields.Monetary('PF', compute='_compute_ft_salary_statement')
+    ft_st_vpf = fields.Monetary('VPF', compute='_compute_ft_salary_statement')
     ft_st_esi = fields.Monetary('ESI', compute='_compute_ft_salary_statement')
     ft_st_pt = fields.Monetary('Prof Tax', compute='_compute_ft_salary_statement')
     ft_st_income_tax = fields.Monetary('Income Tax', compute='_compute_ft_salary_statement')

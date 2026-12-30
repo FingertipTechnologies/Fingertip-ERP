@@ -43,6 +43,7 @@
                 <field name="ft_st_non_taxable" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_gross" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_pf" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
+                <field name="ft_st_vpf" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_esi" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_pt" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>
                 <field name="ft_st_income_tax" optional="hide" options="{'payrun_optional': 'show'}" sum="Total"/>

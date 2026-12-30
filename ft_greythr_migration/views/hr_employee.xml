@@ -63,6 +63,7 @@
           </group>
           <group string="Deductions (Yearly)">
             <field name="ft_annual_pf_employee" string="PF - Employee"/>
+            <field name="ft_annual_vpf" string="VPF" invisible="not ft_annual_vpf"/>
             <field name="ft_annual_esic_employee" string="ESI - Employee"/>
             <field name="ft_annual_professional_tax" string="Professional Tax"/>
             <field name="ft_annual_medical_insurance" string="Medical Insurance"
