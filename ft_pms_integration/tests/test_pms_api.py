@@ -73,6 +73,37 @@ class TestPmsApi(HttpCase):
         self.call('employee_upsert', employee_code='T1', name='Emp', details={'job': 'pms job', 'mobile_phone': '2', 'private_email': ''})
         self.assertEqual((employee.mobile_phone, employee.private_email, employee.job_id.name), ('2', 'p@example.com', 'PMS Job'))
 
+    def test_employee_bank(self):
+        employee = self.onboard()
+        ifsc = 'ZZZB0009991'
+        details = {'bank_account': '9990 0011 1222', 'bank_ifsc': ifsc.lower(), 'bank_name': 'Test Bank'}
+
+        def send(code='T1', **changes):
+            return self.call('employee_upsert', employee_code=code, name='Emp', details={**details, **changes})['skipped']
+        self.assertEqual(len(send(bank_ifsc='WRONG')), 1)
+        self.assertEqual(len(send(bank_account='12')), 1)
+        self.assertFalse(employee.bank_account_ids)
+        self.assertEqual(send(), [])
+        account = employee.primary_bank_account_id
+        self.assertEqual((account.acc_number, account.partner_id, account.bank_id.name),
+                         ('999000111222', employee.work_contact_id, 'Test Bank'))
+        self.assertEqual(account.bank_id['ifsc_code' if 'ifsc_code' in account.bank_id._fields else 'bic'], ifsc)
+        self.assertFalse(account.allow_out_payment, 'somebody in the ERP allows payments')
+        # the same again, or without bank details, changes nothing
+        account.allow_out_payment = True
+        self.assertEqual(send(), [])
+        self.assertEqual(send(bank_account='0999000111222'), [], 'only a leading zero differs')
+        self.assertEqual(send(bank_account=''), [])
+        # another account or IFSC in PMS never replaces the one in the ERP
+        self.assertEqual(len(send(bank_account='999000111333')), 1)
+        self.assertEqual(len(send(bank_ifsc='ZZZB0009992')), 1)
+        self.assertEqual(employee.bank_account_ids, account)
+        self.assertTrue(account.allow_out_payment)
+        # nor is somebody else's account taken; a new branch is named like the bank's others
+        self.assertEqual(len(send(code='M1')), 1)
+        self.assertEqual(send(code='M1', bank_account='999000111444', bank_ifsc='ZZZB0009993', bank_name='Mgr'), [])
+        self.assertEqual(employee.parent_id.primary_bank_account_id.bank_id.name, 'Test Bank')
+
     def test_lookup(self):
         employee = self.onboard()
         rows = [{'key': 1, 'email': 'EMP.T1@example.com '}, {'key': 2, 'code': 'T1'}, {'key': 3, 'name': ' emp', 'email': 'x@y.z'}, {'key': 4}]
