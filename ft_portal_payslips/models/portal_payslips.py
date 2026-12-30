@@ -80,7 +80,7 @@ class FtPortalPayslips(models.AbstractModel):
             'gross': gross, 'net': net, 'deducted': deducted,
             'days': days, 'lop': lop, 'paid_days': days - lop, 'paid_on': slip.paid_date,
             'net_share': round(net / whole * 100, 2), 'ded_share': round(deducted / whole * 100, 2),
-            'pf': -total('PF'), 'pt': -total('PT'),
+            'pf': -total('PF') - total('VPF'), 'pt': -total('PT'),
         }
 
     @api.model

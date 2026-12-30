@@ -157,6 +157,17 @@ for amount, (lower, upper) in slabs:
         <field name="amount_python_compute">result = -payslip._greythr_pf()</field>
         <field name="struct_id" ref="greythr_structure"/>
     </record>
+    <record id="greythr_rule_vpf" model="hr.salary.rule">
+        <field name="code">VPF</field>
+        <field name="name">Voluntary Provident Fund</field>
+        <field name="category_id" ref="hr_payroll.DED"/>
+        <field name="sequence" eval="108"/>
+        <field name="condition_select">python</field>
+        <field name="condition_python">result = bool(version.ft_vpf_amount and payslip._greythr_pf())</field>
+        <field name="amount_select">code</field>
+        <field name="amount_python_compute">result = -payslip._greythr_round(version.ft_vpf_amount)</field>
+        <field name="struct_id" ref="greythr_structure"/>
+    </record>
     <record id="greythr_rule_pfe" model="hr.salary.rule">
         <field name="code">PFE</field>
         <field name="name">Provident fund - Employer</field>

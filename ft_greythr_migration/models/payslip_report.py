@@ -48,7 +48,7 @@ class HrPayslip(models.Model):
         for line in self.line_ids.filtered(lambda l: l.appears_on_payslip and
                 l.category_id.code in ('BASIC', 'ALW') and l.code not in seen and l.total):
             earnings.append({'name': line.name.upper(), 'master': None, 'actual': line.total})
-        labels = {'PF': 'PF', 'PT': 'PROF TAX', 'TDS': 'TDS', 'ESICS': 'ESI'}
+        labels = {'PF': 'PF', 'VPF': 'VPF', 'PT': 'PROF TAX', 'TDS': 'TDS', 'ESICS': 'ESI'}
         deductions = [{'name': labels.get(line.code, line.name.upper()), 'actual': -line.total}
             for line in self.line_ids.filtered(lambda l: l.appears_on_payslip and
                 l.category_id.code == 'DED' and l.total)]

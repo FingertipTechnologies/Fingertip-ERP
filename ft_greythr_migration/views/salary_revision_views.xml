@@ -43,6 +43,13 @@
             <label for="l10n_in_pf_employee_amount" position="before">
                 <field name="greythr_pf_eligible" string="PF Eligible"/>
             </label>
+            <label for="l10n_in_pf_employer_amount" position="before">
+                <label for="ft_vpf_amount"/>
+                <div class="o_row">
+                    <field name="ft_vpf_amount" class="o_hr_narrow_field"/>
+                    <span>/ month</span>
+                </div>
+            </label>
         </field>
     </record>
 

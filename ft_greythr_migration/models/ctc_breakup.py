@@ -45,6 +45,7 @@ ANNUAL_EMPLOYER = {
 # Employee deductions.
 ANNUAL_DEDUCTIONS = {
     'ft_annual_pf_employee': 'l10n_in_pf_employee_amount',
+    'ft_annual_vpf': 'ft_vpf_amount',
     'ft_annual_esic_employee': 'l10n_in_esic_employee_amount',
     'ft_annual_lwf_employee': 'l10n_in_lwf_employee_contribution',
     'ft_annual_medical_insurance': 'l10n_in_medical_insurance_total',
@@ -108,6 +109,7 @@ class HrVersion(models.Model):
 
     # --- Deductions (annual) ---
     ft_annual_pf_employee = _annual('PF Employee (Yearly)')
+    ft_annual_vpf = _annual('VPF (Yearly)')
     ft_annual_esic_employee = _annual('ESI Employee (Yearly)')
     ft_annual_lwf_employee = _annual('LWF Employee (Yearly)')
     ft_annual_medical_insurance = _annual('Medical Insurance (Yearly)')
@@ -299,6 +301,7 @@ class HrEmployee(models.Model):
     ft_annual_gratuity = _related('ft_annual_gratuity')
     ft_annual_lwf_employer = _related('ft_annual_lwf_employer')
     ft_annual_pf_employee = _related('ft_annual_pf_employee')
+    ft_annual_vpf = _related('ft_annual_vpf')
     ft_annual_esic_employee = _related('ft_annual_esic_employee')
     ft_annual_lwf_employee = _related('ft_annual_lwf_employee')
     ft_annual_medical_insurance = _related('ft_annual_medical_insurance')

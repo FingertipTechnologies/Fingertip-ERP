@@ -2,7 +2,7 @@ from freezegun import freeze_time
 from lxml import etree
 
 from odoo import Command
-from odoo.exceptions import UserError
+from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 
 
@@ -49,6 +49,48 @@ class TestGreythrPayroll(TransactionCase):
         })
         slip.compute_sheet()
         return slip
+
+    def _line_totals(self, **kwargs):
+        return {line.code: line.total for line in self._slip(**kwargs).line_ids}
+
+    def test_vpf_is_an_extra_deduction_of_the_employee_only(self):
+        before = self._line_totals()
+        self.assertNotIn('VPF', before)
+        self.employee.ft_vpf_amount = 2000
+        after = self._line_totals()
+        self.assertEqual(after['VPF'], -2000)
+        self.assertEqual(after['NET'], before['NET'] - 2000)
+        for code in ('GROSS', 'PF', 'PFE', 'CTC_TOTAL'):
+            self.assertEqual(after[code], before[code], code)
+
+    def test_vpf_needs_pf_and_a_salary(self):
+        self.employee.ft_vpf_amount = 2000
+        self.assertFalse(self._line_totals(fraction=0).get('VPF'))
+        self.ctc.write({'eligible_for_pf': False, 'payroll_pf_mode': 'none'})
+        self.ctc.action_apply_to_payroll()
+        self.assertFalse(self._line_totals().get('VPF'))
+
+    def test_vpf_cannot_be_negative(self):
+        with self.assertRaises(ValidationError):
+            self.employee.ft_vpf_amount = -1
+
+    def test_vpf_books_to_the_pf_account(self):
+        rules = self.structure.rule_ids
+        pf = rules.filtered(lambda r: r.code == 'PF').with_company(self.company)
+        vpf = rules.filtered(lambda r: r.code == 'VPF').with_company(self.company)
+        pf.account_debit = self.env['account.account'].create({
+            'name': 'PF Payable', 'code': '710939', 'account_type': 'liability_current'})
+        self.structure._ft_set_vpf_account()
+        self.assertEqual(vpf.account_debit, pf.account_debit)
+
+    def test_vpf_in_the_pf_return(self):
+        self.employee.write({'l10n_in_provident_fund': True, 'ft_vpf_amount': 2000})
+        self._slip().write({'state': 'validated'})
+        report = self.env['l10n.in.hr.payroll.epf.report'].create({
+            'month': '6', 'year': 2026, 'company_id': self.company.id})
+        row = report._get_employee_pf_data()[0]
+        self.assertEqual(row[6], 3800)
+        self.assertAlmostEqual(row[8], 1800 - row[7])
 
     def test_full_month_no_double_count(self):
         slip = self._slip()

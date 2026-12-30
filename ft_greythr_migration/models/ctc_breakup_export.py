@@ -74,6 +74,8 @@ class HrEmployee(models.Model):
             ('line', 'ESI-Employee', v.ft_annual_esic_employee, v.l10n_in_esic_employee_amount),
             ('line', 'Professional Tax', v.ft_annual_professional_tax, v.ft_monthly_professional_tax),
         ]
+        if v.ft_annual_vpf:
+            rows.append(('line', 'VPF', v.ft_annual_vpf, v.ft_vpf_amount))
         if v.ft_annual_lwf_employee:
             rows.append(('line', 'LWF-Employee', v.ft_annual_lwf_employee, v.l10n_in_lwf_employee_contribution))
         rows += [
