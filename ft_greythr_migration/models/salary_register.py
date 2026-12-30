@@ -8,6 +8,7 @@ import base64
 import io
 
 import xlsxwriter
+from xlsxwriter.utility import xl_rowcol_to_cell
 
 from odoo import models
 
@@ -93,6 +94,15 @@ class HrPayslipRun(models.Model):
             sheet.write_row(index, 5, [row['days'], row['lop'], row['effective']] + row['earnings']
                             + [row['gross']] + row['deductions']
                             + [row['other'], row['total_deductions'], row['net']])
+        if rows:
+            # Every money column, as under the pay run on screen; days are not added up.
+            last = len(rows)
+            sheet.write(last + 1, 1, 'TOTAL', bold)
+            amounts = [row['earnings'] + [row['gross']] + row['deductions']
+                       + [row['other'], row['total_deductions'], row['net']] for row in rows]
+            for column, values in enumerate(zip(*amounts), start=8):
+                sheet.write_formula(last + 1, column, '=SUM(%s:%s)' % (
+                    xl_rowcol_to_cell(1, column), xl_rowcol_to_cell(last, column)), bold, sum(values))
         sheet.freeze_panes(1, 2)
         sheet.set_column(0, 0, 12)
         sheet.set_column(1, 1, 30)

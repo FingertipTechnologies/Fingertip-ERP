@@ -1,5 +1,8 @@
+import io
+
 from freezegun import freeze_time
 from lxml import etree
+from openpyxl import load_workbook
 
 from odoo import Command
 from odoo.exceptions import UserError, ValidationError
@@ -69,6 +72,20 @@ class TestGreythrPayroll(TransactionCase):
         self.ctc.write({'eligible_for_pf': False, 'payroll_pf_mode': 'none'})
         self.ctc.action_apply_to_payroll()
         self.assertFalse(self._line_totals().get('VPF'))
+
+    def test_salary_register_download_ends_with_a_total(self):
+        run = self.env['hr.payslip.run'].create({'name': 'Register Test', 'company_id': self.company.id,
+            'date_start': '2026-06-01', 'date_end': '2026-06-30', 'structure_id': self.structure.id})
+        slips = self._slip() | self._slip(fraction=0.5)
+        slips.payslip_run_id = run
+        sheet = load_workbook(io.BytesIO(run._ft_register_xlsx()), data_only=True).active
+        rows = list(sheet.values)
+        self.assertEqual(len(rows), 4)  # headings, two payslips, total
+        self.assertEqual(rows[-1][1], 'TOTAL')
+        self.assertEqual(rows[-1][5:8], (None, None, None))
+        for column in range(8, len(rows[0])):
+            self.assertAlmostEqual(rows[-1][column], rows[1][column] + rows[2][column], msg=rows[0][column])
+        self.assertAlmostEqual(rows[-1][-1], sum(slips.mapped('net_wage')))
 
     def test_vpf_cannot_be_negative(self):
         with self.assertRaises(ValidationError):
