@@ -1,6 +1,6 @@
 {
     'name': 'PMS Integration',
-    'version': '19.0.1.12.1',
+    'version': '19.0.1.12.2',
     'category': 'Human Resources',
     'summary': 'API for PMS: employees, time off, billing milestones, payslips and timesheet attendance',
     'author': 'Fingertipplus Technologies',

@@ -17,7 +17,7 @@ DOCUMENT_MAX = 5
 DOCUMENT_MAX_BYTES = 10 * 1024 * 1024  # all together
 
 
-# Employee details PMS may send -> the ERP field. Payroll bank accounts are left out on purpose.
+# Employee details PMS may send -> the ERP field. The bank account is taken over separately (_employee_bank).
 EMPLOYEE_DETAILS = {
     **{name: name for name in (
         'job_title', 'mobile_phone', 'work_phone', 'legal_name', 'employee_type', 'birthday', 'place_of_birth', 'sex', 'marital',
@@ -156,6 +156,49 @@ class PmsApi(models.AbstractModel):
                 vals['coach_id'] = found.id
         return vals, skipped
 
+    def _employee_bank(self, details, employee):
+        """Give an employee without a bank account the one from PMS, as a normal
+        Odoo account, so that payslips and payments find it. An account the ERP
+        already has is never replaced, and a new one stays untrusted until
+        somebody in the ERP allows payments to it: employees edit their own
+        bank details in PMS. Returns the labels of what was not taken over."""
+        number = re.sub(r'[\s-]', '', text(details, 'bank_account', False))
+        ifsc = text(details, 'bank_ifsc', False).upper()
+        if not number:
+            return []
+        accounts = employee.bank_account_ids
+        if accounts:
+            same = accounts.filtered(lambda a: (a.sanitized_acc_number or '').lstrip('0') == number.lstrip('0'))
+            if not same:
+                return [self.env._('Bank account (the ERP has another one)')]
+            field = 'ifsc_code' if 'ifsc_code' in self.env['res.bank']._fields else 'bic'
+            known = {code for bank in same.bank_id for code in (bank.bic, bank[field]) if code}
+            return [self.env._('IFSC code (the ERP has another one)')] if ifsc and known and ifsc not in known else []
+        if not re.fullmatch(r'\d{9,18}', number) or not re.fullmatch(r'[A-Z]{4}0[A-Z0-9]{6}', ifsc):
+            return [self.env._('Bank account (account number or IFSC code is not valid)')]
+        Account = self.env['res.partner.bank'].with_context(active_test=False)
+        partner = employee.work_contact_id
+        found = Account.search([('sanitized_acc_number', '=', number)])
+        if not partner or found - found.filtered(lambda a: a.partner_id == partner and a.active):
+            return [self.env._('Bank account (already used in the ERP)')]
+        employee.bank_account_ids = found[:1] or Account.create({
+            'acc_number': number, 'partner_id': partner.id,
+            'bank_id': self._bank(ifsc, text(details, 'bank_name', False)).id})
+        return []
+
+    def _bank(self, ifsc, name):
+        """The bank branch with this IFSC code, created when missing."""
+        Bank = self.env['res.bank']
+        # ft_greythr_migration adds ifsc_code; without it India keeps the code in the BIC
+        field = 'ifsc_code' if 'ifsc_code' in Bank._fields else 'bic'
+        bank = Bank.search(['|', (field, '=', ifsc), ('bic', '=', ifsc)], limit=1)
+        if not bank:
+            # named like the bank's other branches: PMS names are typed freely
+            branches = Bank.search([(field, '=like', ifsc[:4] + '%')]).grouped('name')
+            name = max(branches, key=lambda n: len(branches[n])) if branches else name or ifsc[:4]
+            bank = Bank.create({'name': name, field: ifsc})
+        return bank
+
     def _employee_upsert(self, payload):
         company, code = self._company(payload), text(payload, 'employee_code')
         Employee = self.env['hr.employee'].with_company(company).with_context(active_test=False)
@@ -197,6 +240,7 @@ class PmsApi(models.AbstractModel):
             employee.flush_recordset()  # a new job first puts its own name as title
             if employee.job_title != vals['job_title']:
                 employee.job_title = vals['job_title']
+        skipped += self._employee_bank(payload.get('details') or {}, employee)
         return {'erp_employee_id': employee.id, 'manager_missing': manager_missing, 'skipped': skipped,
                 'hr_status': 'ready' if employee.ft_pms_ready else 'pending_hr'}
 
